@@ -1,5 +1,6 @@
 """The closing — FR-6.17's reserved round, and FR-6.21: "record the student's
-own closing questions; score them once a rubric exists".
+own closing questions; score them once a rubric exists". M13 has served the
+`closing_questions` rubric since 2026-12-02, and they are scored under it.
 
 Until day 10 the closing had `question_budget = 0`, so the interviewer said
 "Anything you'd like to ask me?" and the session ended in the same breath —
@@ -151,7 +152,7 @@ def test_the_notes_list_the_students_questions(db):
     built = report.build(engine.state(row.id), [*_events(engine, row)], utcnow())
     assert built.your_questions == ["What does a new graduate work on?"]
     assert all(q.source != "closing" for q in built.questions)
-    assert any("not scored" in n for n in built.notes)
+    assert any("never for the language" in n for n in built.notes)
 
 
 def _events(engine, row):
@@ -167,12 +168,11 @@ def test_the_closing_is_recorded_as_such_in_the_log(db):
     assert [r["text"] for r in recorded] == ["What does a new graduate work on?"]
 
 
-def test_the_closing_is_unscoreable_on_its_own_terms(db):
-    """A closing answer is not scored today because it has no bank item —
-    but that is an accident of today. If M05 ever mints the closing as an
-    item, the student's questions for the panel must still not reach M13:
-    there is no rubric for a question, and scoring one under an answer's
-    rubric would mark a student down for asking."""
+def test_the_closing_is_scored_under_its_own_rubric_and_never_an_answers(db):
+    """FR-6.21. Scoring a question for the panel under an answer's rubric
+    would mark a student down for asking — so even a closing turn that somehow
+    carried a bank item and a verbal rubric goes to M13 as the closing package
+    under `closing_questions`."""
     from backend_M06_Mock_Interview_Engine import outbox
 
     engine, row = reach_the_closing(db)
@@ -184,6 +184,63 @@ def test_the_closing_is_unscoreable_on_its_own_terms(db):
     as_if_banked = asked.model_copy(
         update={"question_id": "closing-item-1", "rubric_round_type": "verbal"}
     )
-    assert outbox.scoreable(state, as_if_banked, None) == (
-        "Your questions for the interviewer are recorded, not scored."
+    assert outbox.scoreable(state, as_if_banked, None) is None
+    request = outbox.evaluation_request(state, as_if_banked, "n1_practice")
+    assert request["question_id"] == str(outbox.CLOSING_QUESTION_ID)
+    assert request["round_type"] == "closing_questions"
+
+
+def test_the_closing_package_id_is_m13s():
+    """Copied from the producer: M13 keys the package uuid5(FIXTURE_NAMESPACE,
+    "closing_questions"). A different id here is a 404 there."""
+    import uuid
+
+    from backend_M06_Mock_Interview_Engine import outbox
+
+    m13_fixture_namespace = uuid.UUID("6f9c0b1e-9d2a-5c7b-8e3f-1a2b3c4d5e6f")
+    assert outbox.CLOSING_QUESTION_ID == uuid.uuid5(m13_fixture_namespace, "closing_questions")
+
+
+def test_the_end_of_the_closing_sends_its_questions_to_be_scored(db):
+    engine, row = reach_the_closing(db)
+    say(engine, row, "What does a new graduate work on?")
+    before = counts(db)
+    say(engine, row, "No, that's all.")
+    state = engine.state(row.id)
+    assert state.status is SessionStatus.ended
+
+    rows = db.exec(select(EvaluationOutbox)).all()
+    closing = [r for r in rows if r.payload.get("round_type") == "closing_questions"]
+    assert len(closing) == 1
+    payload = closing[0].payload
+    assert "What does a new graduate work on?" in payload["answer_text"]
+    assert counts(db)[0] == before[0] + 1
+    assert counts(db)[2] == before[2], "a question for the panel covers no JD requirement"
+
+
+def test_the_notes_carry_m13s_words_on_the_students_questions(db):
+    from ai_core.timeutil import utcnow
+
+    from backend_M06_Mock_Interview_Engine import store
+
+    engine, row = reach_the_closing(db)
+    say(engine, row, "What does a new graduate work on?")
+    say(engine, row, "No, that's all.")
+    queued = next(
+        r
+        for r in db.exec(select(EvaluationOutbox)).all()
+        if r.payload.get("round_type") == "closing_questions"
     )
+    feedback = [{"dimension": "substance", "reasoning": "Asks about the work itself."}]
+    # As `engine.deliver` records what M13 sent back.
+    store.record(
+        engine.db,
+        engine.row(row.id),
+        "evaluation.completed",
+        step=f"scored:{queued.payload['turn_id']}",
+        payload={"turn_id": queued.payload["turn_id"], "status": "complete", "feedback": feedback},
+    )
+    engine.db.commit()
+    built = report.build(engine.state(row.id), [*_events(engine, row)], utcnow())
+    assert [f.reasoning for f in built.your_questions_feedback] == ["Asks about the work itself."]
+    assert all(not q.feedback for q in built.questions), "never on a question card"

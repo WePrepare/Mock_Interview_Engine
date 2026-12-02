@@ -41,6 +41,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import operator
+import random
 import re
 import time
 from collections.abc import Callable
@@ -52,6 +53,7 @@ from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 
 from .. import panel as seating
+from .. import steelman as steelman_line
 from .. import thread
 from ..agents.guard import AnswerScreen, SafetyGuard, neutralise, rule_screen
 from ..agents.interviewer import Interviewer, Utterance
@@ -855,6 +857,9 @@ def build(deps: Deps):
             hints_left=max(len(item.hint_ladder) - inp.state.hint_level, 0),
             conduct_warnings=inp.state.flags.conduct_warnings,
             ctx=thread.context(inp.state, item, inp.answer or ""),
+            # Seeded by the session and the step: the only draw is FR-6.20's
+            # steelman, and a replayed step must decide it the same way.
+            rng=random.Random(f"{inp.state.session_id}:{len(inp.state.transcript)}").random,
         )
         out: dict[str, Any] = {"outcome": outcome}
         if outcome.move.kind == "end_session":
@@ -1022,8 +1027,19 @@ def build(deps: Deps):
             level = inp.state.hint_level + 1
             utterance = Utterance(item.hint_ladder[level - 1], "template")
             out["hint_level"] = level
-        else:  # steelman — unreachable while FR-6.20 is blocked
-            raise RuntimeError(f"move {move.kind} has no utterance in Phase 1")
+        elif move.kind == "steelman":
+            # FR-6.20 (2026-12-02): an authored misconception, said as a
+            # colleague would. `ladder_config` only allows this move when the
+            # item has one; if a replay arrives without, the question moves
+            # on rather than asserting nothing.
+            seed = f"{inp.state.session_id}:{len(inp.state.transcript)}"
+            claim = steelman_line.claim_for(item.misconceptions, seed)
+            if claim is None:
+                raise RuntimeError("steelman move on an item with no authored misconception")
+            said = steelman_line.line(claim, seed)
+            utterance = Utterance(said, "template", question=said)
+        else:
+            raise RuntimeError(f"move {move.kind} has no utterance")
         if (move.kind not in REACTING_MOVES and move.kind != "rephrase") or (
             utterance.source == "template"
         ):

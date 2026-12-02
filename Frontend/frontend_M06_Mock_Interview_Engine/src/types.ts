@@ -312,6 +312,11 @@ export interface QuestionReport {
   /** The first answer's turn: M13's evidence page is `/turns/{turn_id}`. */
   turn_id: string | null;
   asked_by: string | null;
+  /** FR-6.20: a claim the interviewer made false on purpose, the reply, and
+   *  M13's words on that reply. Revealed in the notes, never live. */
+  steelman_claim?: string | null;
+  steelman_reply?: string | null;
+  steelman_feedback?: Feedback[];
   // ── 2026-10-22: what the interview found, filled once it is over ────────
   went_well?: string[];
   went_wrong?: Finding[];
@@ -511,6 +516,8 @@ export interface SessionReport {
   questions: QuestionReport[];
   /** FR-6.21: what the student asked at the closing. Recorded, not scored. */
   your_questions: string[];
+  /** FR-6.21: M13's words on the student's own questions — never a number. */
+  your_questions_feedback: Feedback[];
   /** §6.4: why the plan changed, in full. Only once the session is over. */
   plan_changes: string[];
   notes: string[];

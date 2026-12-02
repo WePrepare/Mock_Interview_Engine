@@ -575,6 +575,29 @@ function QuestionCard({
         <p className="mt-2 text-2xs text-ink-faint">{question.not_scored_reason}</p>
       )}
 
+      {question.steelman_claim && (
+        // FR-6.20: the panel said something false on purpose. Revealed here,
+        // never in the room. The claim is an authored misconception, so "that
+        // isn't true" is always right to say.
+        <div className="mt-4 rounded-lg border border-line bg-surface-sunken p-3">
+          <p className="text-2xs font-semibold uppercase tracking-wide text-ink-soft">
+            I said something false on purpose
+          </p>
+          <p className="mt-1 text-sm text-ink">“{question.steelman_claim}”</p>
+          <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+            It isn't true. Panels do this to see whether you will say so, plainly, and why.{" "}
+            {question.steelman_reply ? <>You said: “{question.steelman_reply}”</> : "You didn't get to reply."}
+          </p>
+          {(question.steelman_feedback ?? [])
+            .filter((item) => item.reasoning)
+            .map((item) => (
+              <p key={item.dimension} className="mt-2 text-sm leading-relaxed text-ink">
+                {item.reasoning}
+              </p>
+            ))}
+        </div>
+      )}
+
       {question.feedback.length > 0 && (
         // M13's words, never its numbers: the display gate holds those until
         // they agree with human raters.
@@ -908,6 +931,21 @@ export function SessionNotes({ sessionId }: { sessionId: string }) {
               </li>
             ))}
           </ul>
+          {data.your_questions_feedback.length > 0 && (
+            // FR-6.21: M13's words on what was asked and how. Never a number.
+            <div className="mt-4 space-y-3">
+              {data.your_questions_feedback.map((item) => (
+                <div key={item.dimension} className="space-y-1.5">
+                  <p>
+                    <span className="rounded-full border border-line bg-surface-sunken px-2 py-0.5 text-2xs font-medium text-ink-soft">
+                      {item.dimension === "substance" ? "What you asked" : item.dimension === "framing" ? "How you asked" : item.dimension}
+                    </span>
+                  </p>
+                  {item.reasoning && <p className="text-sm leading-relaxed text-ink">{item.reasoning}</p>}
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
