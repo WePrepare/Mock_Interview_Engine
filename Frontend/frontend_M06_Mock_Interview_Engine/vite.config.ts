@@ -1,6 +1,14 @@
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+
+const here = dirname(fileURLToPath(import.meta.url));
+/** M07 — Live Coding, mounted from source like every module the shell mounts: the coding workspace
+ *  that takes the answer box's place when the panel asks for code (see src/coding.ts). */
+const M07_SRC = resolve(here, "../../../Live_Coding/Frontend/frontend_M07_Live_Coding/src/index.ts");
 
 /**
  * M06 — Mock Interview Engine, on its reserved port 5206 (PORTS.txt).
@@ -18,6 +26,11 @@ const VOICE_TARGET = process.env.VITE_VOICE_BASE ?? "http://127.0.0.1:8111";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: [{ find: /^@ai\/m07$/, replacement: M07_SRC }],
+    // M07 has its own node_modules; without this its React would be a second copy beside ours.
+    dedupe: ["react", "react-dom"],
+  },
   optimizeDeps: {
     // @ai/core ships TypeScript source rather than a build, so Vite must
     // transform it instead of pre-bundling it as an opaque dependency.
@@ -31,6 +44,7 @@ export default defineConfig({
   },
   server: {
     port: 5206,
+    fs: { allow: [resolve(here, "../../..")] },
     proxy: {
       // The live stream goes through here too; http-proxy streams, so the
       // interviewer's tokens are not buffered on the way.

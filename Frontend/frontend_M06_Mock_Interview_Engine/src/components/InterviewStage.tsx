@@ -125,6 +125,9 @@ import {
   useWarmBackchannels,
   type HeldTurn,
 } from "../spokenRoom";
+import { LiveCoding } from "@ai/m07";
+
+import { codingBufferId, codingRequestFromTurn, fencedAnswer, isCodingQuestion, problemOf } from "../coding";
 import { useInterviewStream } from "../stream";
 import type { HintOffer, PersonaCard, Session, TurnPart, TurnView } from "../types";
 import { Face } from "../ui/Face";
@@ -442,7 +445,7 @@ function StatusStrip({
           <path d="M19 12H5m6-6-6 6 6 6" />
         </svg>
       </Link>
-      <span className="flex min-w-0 items-center gap-2.5">
+      <span className="flex shrink-0 items-center gap-2.5">
         <span className="shrink-0 whitespace-nowrap text-base font-semibold text-ink">
           {session.kind === "drill"
             ? "Defend drill"
@@ -455,7 +458,7 @@ function StatusStrip({
                   : "Mock interview"}
         </span>
         {session.kind !== "drill" && roundTitle(session) && (
-          <span className="hidden truncate rounded-lg bg-surface-sunken px-2.5 py-1 text-2xs text-ink-soft sm:inline">
+          <span className="hidden max-w-[14rem] truncate rounded-lg bg-surface-sunken px-2.5 py-1 text-2xs text-ink-soft min-[1500px]:inline">
             {roundTitle(session)}
           </span>
         )}
@@ -493,7 +496,7 @@ function StatusStrip({
         </span>
         {dots > 0 && (
           <span
-            className="hidden min-w-0 shrink items-center gap-1 sm:flex"
+            className="hidden min-w-0 shrink items-center gap-1 min-[1500px]:flex"
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={dots}
@@ -1230,9 +1233,24 @@ function YouTile({ level, listening }: { level: () => number; listening: boolean
 }
 
 /** The question being answered, large (the mockup's "Current question"). */
-function CurrentQuestion({ text, asker, closing }: { text: string; asker: string | null; closing: boolean }) {
+function CurrentQuestion({
+  text,
+  asker,
+  closing,
+  pinned = true,
+}: {
+  text: string;
+  asker: string | null;
+  closing: boolean;
+  /** Stuck under the faces while the page scrolls. Not in a coding round: the faces are stuck there, the
+   *  editor makes the page scroll, and two sticky layers at the same height slid over each other. */
+  pinned?: boolean;
+}) {
   return (
-    <section aria-label="Current question" className="z-10 rounded-2xl border border-line bg-surface px-6 py-5 lg:sticky lg:top-[7.75rem]">
+    <section
+      aria-label="Current question"
+      className={`rounded-2xl border border-line bg-surface px-6 py-5 ${pinned ? "z-10 lg:sticky lg:top-[7.75rem]" : "relative z-0"}`}
+    >
       <p className="flex items-center gap-2 text-xs font-semibold text-brand">
         <span aria-hidden className="grid h-6 w-6 place-items-center rounded-md bg-brand-soft">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1445,6 +1463,38 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
   const convoRef = useRef<HTMLDivElement | null>(null);
 
   const data = session.data;
+
+  // ── Live coding in the room (M07) ──────────────────────────────────────────
+  // Only the panel opens it, and only by asking a coding question (the open
+  // question's own modality, not the round it sits in). Then the workspace takes the answer box's place, and the faces, the
+  // spoken question and the conversation stay where they are. There is no way
+  // for the student to open it themselves — the "Code" button below is the
+  // plain code box it always was. (AI assistance inside it is a further, separate
+  // mode of the round: `codingSegment.ai_assisted`, off unless the round says so.)
+  const codingTurn = data?.open_turn_id
+    ? data.transcript.find((t) => t.turn_id === data.open_turn_id)
+    : undefined;
+  const codingSegment = data?.plan?.segments.find((s) => s.index === codingTurn?.segment_index);
+  const panelAsksCode = isCodingQuestion(codingTurn) && !data?.in_closing;
+  const codingBuffer = codingBufferId(sessionId, codingSegment?.index ?? 0);
+  // The problem the panel set stays on screen for the whole round; the open question moves on to follow-ups.
+  const codingProblem = problemOf(data?.transcript ?? [], codingSegment?.index);
+  const codingQuestion = codingProblem || codingTurn?.question_text || codingTurn?.text || "";
+  const codingTitle = codingSegment?.title || "Coding question";
+  const codingAssisted = Boolean(codingSegment?.ai_assisted);
+  const codingRequest = useMemo(
+    () =>
+      codingRequestFromTurn({
+        bufferId: codingBuffer,
+        questionText: codingQuestion,
+        title: codingTitle,
+        aiAssisted: codingAssisted,
+      }),
+    [codingBuffer, codingQuestion, codingTitle, codingAssisted],
+  );
+  // The microphone stays shut in code mode, as it always has been; the coding
+  // room is code mode from the panel's side.
+  const codeEntry = codeMode || panelAsksCode;
   /** The first line of the question open now — what a star saves. */
   const questionId = useMemo(() => {
     const turns = data?.transcript ?? [];
@@ -1703,7 +1753,7 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
       return;
     }
     const full = draftNow.current.trim() ? `${draftNow.current.trimEnd()} ${turn.text}` : turn.text;
-    const open = data?.status === "live" && Boolean(data.open_turn_id) && !waiting && !codeMode;
+    const open = data?.status === "live" && Boolean(data.open_turn_id) && !waiting && !codeEntry;
     // How sure the recogniser was, and of which words (FR-11.15/11.16):
     // M06 asks again rather than judging words nobody could make out. And,
     // when the answer is this one spoken turn, how long it took to say —
@@ -1746,7 +1796,7 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
     // FR-11.6: at a pause, what has been said so far — M06 thinks ahead with
     // it, and uses that only if the answer is these exact words.
     onPrefill: (ahead) => {
-      if (!data || data.status !== "live" || !data.open_turn_id || waiting || codeMode) return;
+      if (!data || data.status !== "live" || !data.open_turn_id || waiting || codeEntry) return;
       if (isEcho(ahead.text, lastAsked()?.text ?? "")) return;
       const full = draftNow.current.trim() ? `${draftNow.current.trimEnd()} ${ahead.text}` : ahead.text;
       prefillAnswer.mutate(
@@ -1767,7 +1817,7 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
       comeIn(startedAt);
       // Their words go in the box, as if they had pressed the mic.
       const open = data.status === "live" && Boolean(data.open_turn_id) && !waiting;
-      if (open && !codeMode && dictation.supported && !dictation.listening) dictation.start();
+      if (open && !codeEntry && dictation.supported && !dictation.listening) dictation.start();
     },
   });
   // FR-11.17: hold to talk — one answer per hold, sent when it is let go,
@@ -1779,7 +1829,7 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
       comeIn(at);
       // FR-11.18: the live caption while they hold — the browser's own
       // recognition; M11's words replace it when they let go.
-      if (!codeMode && dictation.supported && !dictation.listening) dictation.start();
+      if (!codeEntry && dictation.supported && !dictation.listening) dictation.start();
     },
     onTurn: (turn) => takeTurn(turn, "end"),
     caption: !dictation.supported,
@@ -2471,6 +2521,7 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
                 text={currentQuestion ?? "Ask anything — the team, the work, what happens next."}
                 asker={askerName}
                 closing={data.in_closing}
+                pinned={!panelAsksCode}
               />
             </div>
           )}
@@ -2548,6 +2599,26 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
                 Practice only. Your first attempt is the one that counts.
               </span>
             </div>
+          ) : (data.status === "live" || data.status === "paused") && panelAsksCode ? (
+            // Live coding (M07), in the room — and only because the panel asked
+            // for code. The faces and the spoken question above are untouched,
+            // and what is sent is the answer (the code, fenced), so the panel
+            // carries on exactly as it does for any answer.
+            <section aria-label="Code your answer" className="mt-4">
+              <LiveCoding
+                layout="embedded"
+                hideQuestion
+                request={codingRequest}
+                resetKey={data.open_turn_id ?? ""}
+                pinnedProblem={codingProblem}
+                submitLabel="Send to the panel"
+                submitDisabled={!canAnswer}
+                onSubmit={({ language, code }) => submit(fencedAnswer(language, code))}
+              />
+              <p className="mt-2 px-1 text-2xs text-ink-faint">
+                The panel asked for code. It stays here while they ask follow-ups.
+              </p>
+            </section>
           ) : data.status === "live" || data.status === "paused" ? (
             <form
               className={tiled ? "mt-4" : "sticky bottom-4 z-10 mt-8"}

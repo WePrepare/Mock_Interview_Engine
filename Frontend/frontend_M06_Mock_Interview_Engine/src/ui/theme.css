@@ -11,6 +11,10 @@
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
 @import "@ai/core/styles.css";
 
+/* M07's workspace renders inside the interview room (src/coding.ts); Tailwind only generates utilities for
+   sources it is told about, and M07 lives in its own repository. */
+@source "../../../../../Live_Coding/Frontend/frontend_M07_Live_Coding/src";
+
 /*
   M06 — Mock Interview Engine · design layer.
 

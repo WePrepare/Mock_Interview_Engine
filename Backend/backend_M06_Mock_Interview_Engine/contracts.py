@@ -113,6 +113,9 @@ class PlannedSegment(BaseModel):
     #: What M05 can actually fill for this segment, probed at plan time.
     rubric_round_types: list[str] = Field(default_factory=list)
     modality: Modality = Modality.verbal
+    #: A coding part where the candidate may use an AI assistant. Set per company or
+    #: round, because only some companies interview that way; off unless the round says so.
+    ai_assisted: bool = False
     #: `revisit` (2026-10-22): questions from the student's library, asked again.
     source: Literal["m05_bank", "m01_claims", "template", "revisit"] = "m05_bank"
     rationale: str = ""

@@ -155,6 +155,13 @@ export interface PlannedSegment {
   persona_id: string;
   /** The round types (tracks) this part asks from, M05's and M13's ids. */
   rubric_round_types?: string[];
+  /** How this part is answered. `coding` is what opens M07's workspace beside the panel. */
+  modality?: "verbal" | "coding" | "design";
+  /**
+   * A coding part where the candidate may use an AI assistant — set per company or round, because
+   * only some companies interview that way. Absent or false: the editor alone.
+   */
+  ai_assisted?: boolean;
 }
 
 export type ReplanTrigger =

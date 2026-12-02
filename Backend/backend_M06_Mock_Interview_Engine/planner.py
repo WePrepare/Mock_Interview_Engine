@@ -36,13 +36,16 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import panel
-from .contracts import InterviewPlan, Mode, PlannedSegment, SegmentKind
+from .contracts import InterviewPlan, Mode, Modality, PlannedSegment, SegmentKind
 from .modes import ModeConfig, mode_config
 
-#: What M06 can actually run today. `coding` needs M07 and `design` needs
-#: M08's canvas; neither exists, so a round priced for one is dropped rather
-#: than quietly served as conversation — a student told "talk me through your
-#: solution" has not had a coding round.
+#: What M06 can actually run today. `coding` needs M07 AND coding questions: M05's
+#: bank has none, and M06 asks it for verbal items only, so a coding round would
+#: be served as conversation with an editor beside it — the student would be
+#: asked to talk about a technical problem and handed a code box. Until the bank
+#: has coding items and M06 asks for them, a round priced for coding is dropped,
+#: as is one for `design` (M08's canvas does not exist): a student told "talk me
+#: through your solution" has not had a coding round.
 SERVABLE_MODALITIES = frozenset({"verbal"})
 
 #: Why a modality is not servable, in the student's words. Keyed by M02's
@@ -519,6 +522,10 @@ def _from_coverage(inputs: PlanInputs, mode: ModeConfig) -> list[PlannedSegment]
                 # M02's arithmetic, carried over rather than recomputed.
                 minutes=float(planned.get("minutes") or 0.0),
                 question_budget=int(planned.get("question_count") or 0),
+                # How this part is answered — what puts M07's workspace beside the
+                # panel for a coding round. M02's word, kept; one this module has
+                # never heard of is served as conversation, as before.
+                modality=Modality(modality) if modality in Modality._value2member_map_ else Modality.verbal,
                 requirement_ids=requirement_ids,
                 concept_ids=_concepts(inputs, requirement_ids),
                 rubric_round_types=list(inputs.available_round_types),
