@@ -62,7 +62,10 @@ class ModeConfig:
     #: A sentence the plan preview shows about who is asking, when it is not
     #: what the mode's name suggests (Real-drive until M15 can match).
     persona_note: str | None = None
-    #: FR-6.20 — off everywhere until M13 serves a `push_back` rubric.
+    #: FR-6.20 — a deliberately false claim, to see whether the student
+    #: pushes back. Final Boss only (2026-12-02, M13 serves `push_back`), and
+    #: `engine.ladder_config` narrows it further: at most one per interview,
+    #: and only on a question with an authored misconception to assert.
     steelman_enabled: bool = False
     steelman_rate: float = 0.0
     #: §6.1: where M05 pitches every question in this mode, in logits — sent
@@ -164,6 +167,11 @@ MODES: dict[str, ModeConfig] = {
             weight=0.6,
         ),
         difficulty_offset=0.8,
+        # The spec's 25% (§6.5), tried at each strong answer — with the
+        # one-per-interview cap that is "usually once, never twice". Open
+        # question 5: tune with real students.
+        steelman_enabled=True,
+        steelman_rate=0.25,
     ),
 }
 

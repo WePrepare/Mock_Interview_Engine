@@ -63,6 +63,10 @@ class Item:
     #: interview — the guard refuses a line that repeats it — and shown in
     #: the notes afterwards as one way a strong answer goes.
     reference_answer: str = ""
+    #: M05's authored misconceptions: statements about this topic that are
+    #: false by construction (2026-12-02). A steelman probe (FR-6.20) asserts
+    #: one as if it were true; never one a model made up, which might be true.
+    misconceptions: tuple[str, ...] = ()
     #: 2026-10-22: the question asked one part at a time — part 0 is `stem`
     #: as first said, the rest are follow-ups (`decompose.py`). Empty for a
     #: question asked whole.
@@ -154,6 +158,9 @@ def from_m05(question: dict[str, Any], *, round_type: str, source: str) -> Item:
         time_budget_s=int(question.get("time_budget_s") or 300),
         label=str(question.get("label") or ""),
         reference_answer=str(question.get("reference_answer") or ""),
+        misconceptions=tuple(
+            str(m) for m in question.get("misconceptions") or () if str(m).strip()
+        ),
     )
 
 
@@ -237,6 +244,7 @@ def to_dict(item: Item) -> dict[str, Any]:
         "time_budget_s": item.time_budget_s,
         "label": item.label,
         "reference_answer": item.reference_answer,
+        "misconceptions": list(item.misconceptions),
         "parts": [
             {"index": p.index, "text": p.text, "key_point_ids": list(p.key_point_ids)}
             for p in item.parts
@@ -259,6 +267,7 @@ def from_dict(data: dict[str, Any]) -> Item:
         time_budget_s=int(data.get("time_budget_s", 300)),
         label=data.get("label", ""),
         reference_answer=str(data.get("reference_answer") or ""),
+        misconceptions=tuple(data.get("misconceptions") or ()),
         parts=tuple(
             Part(
                 index=int(p["index"]),

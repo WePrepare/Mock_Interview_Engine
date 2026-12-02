@@ -319,6 +319,11 @@ export interface QuestionReport {
   /** The first answer's turn: M13's evidence page is `/turns/{turn_id}`. */
   turn_id: string | null;
   asked_by: string | null;
+  /** FR-6.20: a claim the interviewer made false on purpose, the reply, and
+   *  M13's words on that reply. Revealed in the notes, never live. */
+  steelman_claim?: string | null;
+  steelman_reply?: string | null;
+  steelman_feedback?: Feedback[];
   // ── 2026-10-22: what the interview found, filled once it is over ────────
   went_well?: string[];
   went_wrong?: Finding[];
@@ -440,6 +445,26 @@ export interface LibraryEntry {
   updated_at: string;
 }
 
+/** One subject of the question bank, as Today counts it. */
+export interface QuestionBankSubject {
+  title: string;
+  questions: number;
+  /** The subject's colour in the PDF, so the card and the file match. */
+  accent: string;
+}
+
+/** The student's question bank (`GET /v1/interviews/question-bank`, 2026-11-18):
+ *  counts only — the file itself is `/v1/interviews/question-bank.pdf`. */
+export interface QuestionBank {
+  file_name: string;
+  questions: number;
+  follow_ups: number;
+  /** Questions whose answer or follow-ups are still being written. */
+  pending: number;
+  updated_at: string;
+  subjects: QuestionBankSubject[];
+}
+
 export interface StarResult {
   question_turn_id: string;
   starred: boolean;
@@ -498,6 +523,8 @@ export interface SessionReport {
   questions: QuestionReport[];
   /** FR-6.21: what the student asked at the closing. Recorded, not scored. */
   your_questions: string[];
+  /** FR-6.21: M13's words on the student's own questions — never a number. */
+  your_questions_feedback: Feedback[];
   /** §6.4: why the plan changed, in full. Only once the session is over. */
   plan_changes: string[];
   notes: string[];
@@ -506,6 +533,9 @@ export interface SessionReport {
   summary?: ReportSummary;
   /** 2026-10-24: where the written explanations are — `pending` means ask again. */
   writeups?: "none" | "pending" | "ready" | "partial";
+  /** 2026-11-22: this interview against the student's goal (M22), worked
+   *  out by code: open topics it asked about, and the days left. */
+  goal_line?: string | null;
 }
 
 /** §6.8: what a returning page needs (`GET /resume-state`). A read only —

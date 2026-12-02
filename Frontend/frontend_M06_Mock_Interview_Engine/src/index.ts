@@ -13,6 +13,9 @@ export { AppShell } from "./ui/AppShell";
 export { InterviewStage } from "./components/InterviewStage";
 export { MockHome } from "./components/MockHome";
 export { PlanPreview } from "./components/PlanPreview";
+// 2026-11-18: the question bank — Today's card and the download it offers.
+export { QuestionBankCard } from "./components/QuestionBankCard";
+export { downloadQuestionBank, useQuestionBank } from "./api";
 export { SessionNotes } from "./components/SessionNotes";
 export { SystemPage } from "./components/SystemPage";
 export {
@@ -50,6 +53,7 @@ export { bandOf, missingStatements, topicName } from "./bands";
 export { FOCUS_ORDER, STATUS_META, STATUS_ORDER, needsWork, weakest } from "./notes";
 export { StatusBadge, StatusIcon } from "./components/Status";
 export { MockTargetsContext, type MockTarget } from "./targets";
+export { SelfPhotoContext } from "./selfPhoto";
 export { Face } from "./ui/Face";
 export {
   DEFAULT_CANDIDATE_ID,
@@ -72,6 +76,8 @@ export type {
   Mode,
   ModeOption,
   PersonaCard,
+  QuestionBank,
+  QuestionBankSubject,
   QuestionReport,
   Session,
   SessionFlags,

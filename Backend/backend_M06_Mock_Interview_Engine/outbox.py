@@ -128,6 +128,18 @@ EVALUATION_KEYS = frozenset(
 #: Keys sent only when they say something (`thread_request`).
 OPTIONAL_EVALUATION_KEYS = frozenset({"uncitable", "prompts_used", "key_point_ids"})
 
+#: FR-6.21 (2026-12-02): the student's own questions at the close are scored
+#: against M13's `closing_questions` rubric, on a package M13 keeps in its
+#: fixtures because M05 has no item for "do you have any questions for us?".
+#: The id is M13's: uuid5 of its FIXTURE_NAMESPACE and the label — copied from
+#: the producer, not invented here (`test_closing.py` pins it).
+CLOSING_ROUND_TYPE = "closing_questions"
+#: FR-6.20 (2026-12-02): M13's rubric for the reply to a deliberately false claim.
+PUSH_BACK_ROUND_TYPE = "push_back"
+CLOSING_QUESTION_ID = uuid.uuid5(
+    uuid.UUID("6f9c0b1e-9d2a-5c7b-8e3f-1a2b3c4d5e6f"), CLOSING_ROUND_TYPE
+)
+
 #: Between two answers to one question, in the scored text. Whitespace, so
 #: nothing in the text the student did not say can be quoted as evidence.
 ANSWER_GAP = "\n\n"
@@ -149,10 +161,25 @@ def thread_of(state: SessionState, question_turn_id: uuid.UUID) -> tuple[Any, li
     if start is None:
         return None, [], []
     question = turns[start]
+    closing = question.question_source == "closing"
+    if closing:
+        # FR-6.21 (2026-12-02): the closing is ONE thread, however many times
+        # the panel asks "anything else?". Read as separate questions, only
+        # the last ("No, that's all") was scored and the student's actual
+        # question was dropped (found by test_closing.py).
+        start = next(
+            i
+            for i, t in enumerate(turns)
+            if t.role == "interviewer" and t.question_source == "closing"
+        )
+        question = turns[start]
     asked, answered = [question], []
     for turn in turns[start + 1 :]:
         if turn.role == "interviewer":
             if turn.probe_move is None and turn.question_source is not None:
+                if closing and turn.question_source == "closing":
+                    asked.append(turn)
+                    continue
                 break  # the next question — or the same one, retried
             asked.append(turn)
         elif turn.role == "candidate":
@@ -187,7 +214,16 @@ def thread_text(state: SessionState, question_turn_id: uuid.UUID) -> tuple[str, 
     for turn in answered:
         nxt = next((t for t in asked if t.turn_index > turn.turn_index), None)
         after[turn.turn_index] = nxt.probe_move if nxt is not None else None
-    kept = [t for t in answered if after.get(t.turn_index) not in UNSCORED_AFTER and t.text.strip()]
+    # FR-6.20: a reply to a deliberately false claim is never part of the
+    # answer — agreeing with a falsehood would be scored as knowledge (Trap 10).
+    # It goes to M13 on its own, under push_back (`enqueue_push_back`).
+    kept = [
+        t
+        for t in answered
+        if after.get(t.turn_index) not in UNSCORED_AFTER
+        and t.text.strip()
+        and not t.deliberately_false
+    ]
     pieces: list[str] = []
     uncitable: list[tuple[int, int]] = []
     at = 0
@@ -221,15 +257,16 @@ def thread_request(
     text, uncitable, first = thread_text(state, question_turn_id)
     if first is None:
         return None
+    question_id, round_type = _scored_as(first)
     request = {
         "turn_id": str(first.turn_id),
         "session_id": str(state.session_id),
         "candidate_id": str(state.candidate_id),
-        "question_id": str(first.question_id) if first.question_id else None,
+        "question_id": question_id,
         "answer_text": text,
         "hint_level_used": max((t.hint_level_used for t in answered), default=0),
         "consent_id": str(state.flags.consent_id) if state.flags.consent_id else None,
-        "round_type": first.rubric_round_type,
+        "round_type": round_type,
         "ensemble": ensemble,
     }
     if uncitable:
@@ -242,19 +279,37 @@ def thread_request(
     return request
 
 
+def _scored_as(turn) -> tuple[str | None, str | None]:
+    """(question id, rubric) M13 scores this answer under.
+
+    A closing answer is always the closing package under `closing_questions`,
+    whatever the turn carries: scored under an answer's rubric, a question for
+    the panel would be marked down for not being an answer."""
+    if turn.question_source == "closing":
+        return str(CLOSING_QUESTION_ID), CLOSING_ROUND_TYPE
+    question_id = str(turn.question_id) if turn.question_id else None
+    if turn.deliberately_false:
+        # FR-6.20: the question's own package (its reference is the truth the
+        # reply is held to) under the rubric whose dimensions are about
+        # disagreement. M13 is not told what the interviewer said (AC-6.2).
+        return question_id, PUSH_BACK_ROUND_TYPE
+    return question_id, turn.rubric_round_type
+
+
 def evaluation_request(state: SessionState, turn, ensemble: str) -> dict:
     """What M13's `EvaluateRequest` accepts, and nothing more."""
     # A reply to "did you say …?" is scored with the answer it clarifies.
     text, uncitable = scored(state, turn)
+    question_id, round_type = _scored_as(turn)
     return {
         "turn_id": str(turn.turn_id),
         "session_id": str(state.session_id),
         "candidate_id": str(state.candidate_id),
-        "question_id": str(turn.question_id) if turn.question_id else None,
+        "question_id": question_id,
         "answer_text": text,
         "hint_level_used": turn.hint_level_used,
         "consent_id": str(state.flags.consent_id) if state.flags.consent_id else None,
-        "round_type": turn.rubric_round_type,
+        "round_type": round_type,
         "ensemble": ensemble,
         # M11's FR-11.15: words the recogniser was unsure of — scored, never
         # quoted back as what the student said.
@@ -275,16 +330,15 @@ def scoreable(state: SessionState, turn, item: Item | None) -> str | None:
         # bank item. Minting grounded items from claims is M05's Phase 2 path.
         return "Practice drill — drills are not scored yet."
     if turn.question_source == "closing":
-        # FR-6.21: the student's own questions are recorded, and there is no
-        # rubric to score a question with yet.
-        return "Your questions for the interviewer are recorded, not scored."
+        # FR-6.21 (2026-12-02): scored, under M13's `closing_questions` rubric
+        # and never an answer's (`_scored_as`). Before anything below can
+        # refuse it for having no bank item.
+        return None
     if getattr(turn, "retry", False):
         return "A retry — the first attempt is the one that counts."
-    if turn.deliberately_false:
-        # Unreachable while FR-6.20 is blocked, and the guard belongs here too:
-        # scored under the ordinary rubric, agreeing with a falsehood would be
-        # scored as knowledge.
-        return "A deliberately false probe needs M13's push_back rubric."
+    # A reply to a deliberately false claim (FR-6.20) falls through: scored
+    # under push_back (`_scored_as`), and only where the question itself would
+    # be — a draft's is not, a backup-set question's is not.
     if turn.question_source == "m05_draft":
         return DRAFT_NOT_SCORED
     if turn.question_source == "m01_probe":
@@ -389,6 +443,42 @@ def enqueue_thread(
         return existing
     row = EvaluationOutbox(
         id=turn_id, turn_id=turn_id, session_id=state.session_id, payload=request
+    )
+    db.add(row)
+    return row
+
+
+def enqueue_push_back(
+    db: Session, state: SessionState, turn, item: Item | None
+) -> EvaluationOutbox | None:
+    """FR-6.20: one reply to a deliberately false claim, scored on its own
+    under push_back, with the artifact M13 cites. Keyed by the reply's turn —
+    never the question's — and written once."""
+    if turn.role != "candidate" or not turn.deliberately_false or not turn.text.strip():
+        return None
+    if scoreable(state, turn, item) is not None:
+        return None
+    existing = db.get(EvaluationOutbox, turn.turn_id)
+    if existing is not None:
+        return existing
+    payload = evaluation_request(state, turn, ENSEMBLE_BY_MODE.get(state.mode, "n3_het_v1"))
+    if db.get(ArtifactOutbox, turn.turn_id) is None:
+        db.add(
+            ArtifactOutbox(
+                id=turn.turn_id,
+                turn_id=turn.turn_id,
+                session_id=state.session_id,
+                payload={
+                    "candidate_id": str(state.candidate_id),
+                    "session_id": str(state.session_id),
+                    "turn_id": str(turn.turn_id),
+                    "artifact_type": "transcript",
+                    "content": payload["answer_text"],
+                },
+            )
+        )
+    row = EvaluationOutbox(
+        id=turn.turn_id, turn_id=turn.turn_id, session_id=state.session_id, payload=payload
     )
     db.add(row)
     return row
@@ -810,6 +900,7 @@ __all__ = [
     "artifact_request",
     "enqueue_artifact",
     "enqueue_evaluation",
+    "enqueue_push_back",
     "enqueue_ledger",
     "evaluation_request",
     "pending_count",

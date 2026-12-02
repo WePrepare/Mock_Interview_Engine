@@ -31,12 +31,13 @@ what M13 scores the answers against.
 
 from __future__ import annotations
 
+import math
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
 from . import panel
-from .contracts import InterviewPlan, Mode, Modality, PlannedSegment, SegmentKind
+from .contracts import InterviewPlan, Modality, Mode, PlannedSegment, SegmentKind
 from .modes import ModeConfig, mode_config
 
 #: What M06 can actually run today. `coding` needs M07 AND coding questions: M05's
@@ -49,9 +50,14 @@ from .modes import ModeConfig, mode_config
 SERVABLE_MODALITIES = frozenset({"verbal"})
 
 #: Why a modality is not servable, in the student's words. Keyed by M02's
-#: vocabulary so an unknown one still gets a sentence.
+#: vocabulary so an unknown one still gets a sentence. Coding exists since
+#: 2026-11-04, at /code (M07): "isn't built yet" told the student something
+#: false and hid where to practise it (good_and_bads #17, 2026-11-22).
 MODALITY_BLOCKED = {
-    "coding": "The coding round isn't built yet, so this part is left out.",
+    "coding": (
+        "The coding part isn't run inside a mock interview yet, so it is left out here. "
+        "Practise it in Live coding, where your code is run and judged."
+    ),
     "design": "The system-design round isn't built yet, so this part is left out.",
 }
 
@@ -146,6 +152,15 @@ class PlanInputs:
     #: 2026-10-22: questions from the student's library to practise again,
     #: as stored (`memory.SavedQuestion.item`), in the order they chose.
     revisit: tuple[dict[str, Any], ...] = ()
+    #: 2026-11-12: M22's blueprint for a goal interview — its parts, each a
+    #: track with a question budget and the concepts to ask about. When set,
+    #: the interview is the blueprint's parts between the warm-up and closing.
+    blueprint: dict[str, Any] | None = None
+    #: 2026-11-13: the student's primary career goal (M22's Goal Context), for
+    #: a mixed interview: `(track, share, concept_ids)` largest share first,
+    #: and the goal's title. Empty when there is no goal or M22 cannot say.
+    goal_mix: tuple[tuple[str, float, tuple[str, ...]], ...] = ()
+    goal_title: str | None = None
 
 
 def reserved_minutes(requested_minutes: int) -> tuple[float, float]:
@@ -270,6 +285,9 @@ def assemble(inputs: PlanInputs) -> InterviewPlan:
         middle = [_revisit_segment(inputs, mode, closing_minutes)]
         claims: list[dict[str, Any]] = []
         warmup_minutes = 0.0
+    elif inputs.blueprint:
+        middle = _from_blueprint(inputs, mode)
+        claims = []
     elif inputs.resume_only:
         claims = defendable(inputs.claims, bands=ALL_BANDS)
         middle = [_resume_segment(claims, mode, inputs, warmup_minutes, closing_minutes)]
@@ -402,6 +420,41 @@ def _resume_segment(
     )
 
 
+#: A goal interview's part the bank cannot serve right now.
+GOAL_UNSERVED = (
+    "The question bank has nothing it can ask you in this part yet, so it is left out. "
+    "Your goal page shows which topics are still thin."
+)
+
+
+def _from_blueprint(inputs: PlanInputs, mode: ModeConfig) -> list[PlannedSegment]:
+    """M22's parts, as the blueprint priced them: the same number of questions
+    in each area every time this configuration is sat, so attempts compare."""
+    available = set(inputs.available_round_types)
+    segments: list[PlannedSegment] = []
+    for part in (inputs.blueprint or {}).get("segments") or []:
+        track = str(part.get("track") or "")
+        kind: SegmentKind = "behavioural" if part.get("kind") == "behavioural" else "technical"
+        budget = max(0, int(part.get("question_budget") or 0))
+        segments.append(
+            PlannedSegment(
+                index=0,
+                kind=kind,
+                title=str(part.get("title") or round_type_title(track, inputs.tracks)),
+                persona_id=mode.persona_for(kind),
+                minutes=round(budget * MINUTES_PER_VERBAL_QUESTION, 1),
+                question_budget=budget,
+                concept_ids=[str(c) for c in part.get("concept_ids") or []][:MAX_STUDIED_PER_PART],
+                concepts_only=bool(part.get("concepts_only", True)),
+                rubric_round_types=[track],
+                source="m22_goal",
+                rationale=str(part.get("rationale") or ""),
+                dropped_reason=None if track in available else GOAL_UNSERVED,
+            )
+        )
+    return segments
+
+
 def _revisit_segment(
     inputs: PlanInputs, mode: ModeConfig, closing_minutes: float
 ) -> PlannedSegment:
@@ -525,7 +578,11 @@ def _from_coverage(inputs: PlanInputs, mode: ModeConfig) -> list[PlannedSegment]
                 # How this part is answered — what puts M07's workspace beside the
                 # panel for a coding round. M02's word, kept; one this module has
                 # never heard of is served as conversation, as before.
-                modality=Modality(modality) if modality in Modality._value2member_map_ else Modality.verbal,
+                modality=(
+                    Modality(modality)
+                    if modality in Modality._value2member_map_
+                    else Modality.verbal
+                ),
                 requirement_ids=requirement_ids,
                 concept_ids=_concepts(inputs, requirement_ids),
                 rubric_round_types=list(inputs.available_round_types),
@@ -625,6 +682,10 @@ def _without_a_job_description(
     # is nine one-question samplers. WHICH parts is seeded by the session,
     # so two mixed interviews in a row are not the same two rounds.
     room = max(1, int(usable // (MIN_QUESTIONS_PER_PART * MINUTES_PER_VERBAL_QUESTION)))
+    if inputs.goal_mix and inputs.track is None:
+        on_goal = _goal_parts(inputs, mode, usable, room)
+        if on_goal:
+            return on_goal
     # From what the student has studied (2026-10-13): only the tracks their
     # courses have taught, each steered to those concepts. A third-semester
     # student is not asked machine learning they have not reached; a track
@@ -636,9 +697,14 @@ def _without_a_job_description(
     # concepts with the courses (first-year maths' linear algebra, in the ML
     # track) would be asked mostly on what was NOT studied. Those come in
     # only when no track can fill a part from the courses.
+    # With nothing to go on (no goal, no courses), the tracks M05 marks
+    # `mixed` — the core rounds. Before 2026-11-13 that was every track, and
+    # once the career-goal tracks arrived a would-be SDE was asked embedded
+    # firmware and product cases. The others are a pick, or a goal, away.
     pool = (
         [rt for rt in available if len(taught.get(rt, ())) >= MIN_QUESTIONS_PER_PART]
         or [rt for rt in available if taught.get(rt)]
+        or [rt for rt in available if (inputs.tracks.get(rt) or {}).get("mixed")]
         or list(available)
     )
     chosen = (
@@ -676,6 +742,55 @@ def _without_a_job_description(
 #: The most studied concepts one part is steered to — the ontology's sizing
 #: rule, as for a course's focus (M04 §3.2.1: 4-8 per session).
 MAX_STUDIED_PER_PART = 8
+
+
+def _goal_parts(
+    inputs: PlanInputs, mode: ModeConfig, usable: float, room: int
+) -> list[PlannedSegment]:
+    """A mixed interview for a student with a career goal (2026-11-13): parts
+    from the goal's own tracks, so a would-be backend developer is asked
+    backend, databases and system design — not whatever the bank holds.
+
+    Varied, not fixed: WHICH tracks is drawn by weight (each track's share of
+    the goal's interview), seeded by the session, without replacement — the
+    big areas come up most, the small ones some of the time, and two mixed
+    interviews in a row differ. A goal interview (M22's fixed configuration)
+    is the one that asks every area at its share every time. Each part leans
+    on the goal's open competencies in that track, gaps first."""
+    shares = {track: share for track, share, _ in inputs.goal_mix}
+    pool = [t for t in shares if t in inputs.available_round_types and shares[t] > 0]
+    if not pool:
+        return []
+
+    def draw(track: str) -> float:
+        # Efraimidis-Spirakis: the smallest -ln(u)/w are a weighted sample
+        # without replacement. u is the session's own, so a plan is stable.
+        u = (int(uuid.uuid5(inputs.session_id, f"goal:{track}").hex, 16) + 1) / (2**128 + 2)
+        return -math.log(u) / shares[track]
+
+    chosen = sorted(sorted(pool, key=draw)[:room], key=lambda t: -shares[t])
+    concepts = {track: list(ids) for track, _, ids in inputs.goal_mix}
+    each = usable / len(chosen)
+    goal = inputs.goal_title or "your goal"
+    return [
+        PlannedSegment(
+            index=0,
+            kind=_track_kind(inputs, track),
+            title=round_type_title(track, inputs.tracks),
+            persona_id=mode.persona_for("technical"),
+            minutes=round(each, 1),
+            question_budget=max(1, int(each // MINUTES_PER_VERBAL_QUESTION)),
+            # A preference, never a filter: a thin overlap still fills the part.
+            concept_ids=concepts.get(track, [])[:MAX_STUDIED_PER_PART],
+            rubric_round_types=[track],
+            rationale=(
+                f"For {goal}: {round(shares[track])}% of its interview is this. A mixed "
+                "interview draws a different few of your goal's areas each time; your "
+                "goal page has the fixed interview that asks every area."
+            ),
+        )
+        for track in chosen
+    ]
 
 
 def _taught_by_track(inputs: PlanInputs, available: tuple[str, ...]) -> dict[str, list[str]]:

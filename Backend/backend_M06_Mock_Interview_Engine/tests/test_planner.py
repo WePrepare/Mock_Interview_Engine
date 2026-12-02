@@ -261,9 +261,16 @@ def test_a_coding_round_is_dropped_until_the_bank_has_coding_questions():
     )
     dropped = [s for s in plan.segments if s.dropped_reason is not None]
     assert len(dropped) == 1
-    assert "coding round isn't built yet" in dropped[0].dropped_reason
+    assert "isn't run inside a mock interview yet" in dropped[0].dropped_reason
+    # It exists, at /code: the student is told where, never that it isn't built.
+    assert "Live coding" in dropped[0].dropped_reason
+
     assert dropped[0].modality.value == "coding"
     assert dropped[0].ai_assisted is False
+    # It keeps its place in the plan, with its reason — the preview shows the
+    # before as well as the after.
+    assert dropped[0] in plan.segments
+    assert dropped[0] not in planner.live_segments(plan)
     assert planner.skipped_requirements(plan) == ["R-3"]
     verbal = [s for s in planner.live_segments(plan) if s.kind == "technical"]
     assert [s.requirement_ids for s in verbal] == [["R-1"]]

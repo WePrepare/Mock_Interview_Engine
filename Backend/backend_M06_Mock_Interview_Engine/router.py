@@ -30,7 +30,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlmodel import Session, select
 
-from . import degrade, memory, notes_writer, outbox, planner, presence, store
+from . import degrade, memory, notes_writer, outbox, planner, presence, qbank, store
 from . import items as items_module
 from . import report as report_module
 from .access import enforce_access, require_candidate
@@ -145,6 +145,9 @@ class SessionCreate(BaseModel):
     #: is those questions and the closing.
     revisit: list[uuid.UUID] = Field(default_factory=list, max_length=8)
     resume_id: uuid.UUID | None = None
+    #: 2026-11-12: an M22 interview configuration (one version). The session
+    #: is planned from its blueprint: the goal's areas, at its fixed shares.
+    goal_config_id: uuid.UUID | None = None
     mode: Mode = "mock"
     minutes: int = Field(default=45, ge=MIN_MINUTES, le=MAX_MINUTES)
 
@@ -373,6 +376,9 @@ class SessionSummary(BaseModel):
     started_at: datetime | None
     ended_at: datetime | None
     end_reason: str | None
+    #: 2026-11-13: the M22 interview configuration a goal interview was sat
+    #: under, so M22 can count a session it was not told about.
+    goal_config_id: str | None = None
 
 
 def session_out(state: SessionState, now: datetime | None = None) -> SessionOut:
@@ -759,6 +765,72 @@ def remove_from_library(
     return Response(status_code=204)
 
 
+# ── 2026-11-18: the question bank a student has discovered (`qbank/`) ─────────
+# Declared before `/interviews/{session_id}`, which would take "question-bank"
+# for an interview id.
+
+
+class QuestionBankSubject(BaseModel):
+    title: str
+    questions: int
+    accent: str
+
+
+class QuestionBankOut(BaseModel):
+    """The signed-in student's bank, as Today shows it: counts, not the file."""
+
+    file_name: str
+    questions: int
+    follow_ups: int
+    #: Questions with an answer or follow-ups still being written.
+    pending: int
+    updated_at: datetime
+    subjects: list[QuestionBankSubject] = Field(default_factory=list)
+
+
+@router.get("/interviews/question-bank", response_model=QuestionBankOut, tags=["library"])
+def question_bank(
+    background: BackgroundTasks,
+    principal: Principal | None = Depends(enforce_access),
+    db: Session = Depends(get_session),
+    sessions: Callable[[], Session] = Depends(session_factory),
+    upstreams: Upstreams = Depends(get_upstreams),
+    name: str | None = Query(default=None, max_length=80),
+) -> QuestionBankOut:
+    """Every question the student has answered in an interview, counted —
+    and the file brought up to date behind the answer (`qbank.refresh`)."""
+    candidate_id = _signed_in(principal)
+    built = qbank.current(db, candidate_id, name=name)
+    background.add_task(qbank.refresh, candidate_id, factory=sessions, upstreams=upstreams)
+    return QuestionBankOut.model_validate(built.summary())
+
+
+@router.get("/interviews/question-bank.pdf", tags=["library"], response_class=Response)
+def question_bank_pdf(
+    background: BackgroundTasks,
+    principal: Principal | None = Depends(enforce_access),
+    db: Session = Depends(get_session),
+    sessions: Callable[[], Session] = Depends(session_factory),
+    upstreams: Upstreams = Depends(get_upstreams),
+    name: str | None = Query(default=None, max_length=80),
+) -> Response:
+    """`q_bank_discovered.pdf`: the bank as it stands this moment — drawn
+    again if anything changed since the last one — for the student alone."""
+    candidate_id = _signed_in(principal)
+    built = qbank.current(db, candidate_id, name=name)
+    if built.book.pending:
+        background.add_task(qbank.refresh, candidate_id, factory=sessions, upstreams=upstreams)
+    return Response(
+        content=built.pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{qbank.FILE_NAME}"',
+            "Cache-Control": "no-store",
+            "X-Question-Bank-Updated": built.updated.isoformat(),
+        },
+    )
+
+
 @router.get("/interviews/phrases", tags=["meta"])
 def phrases() -> dict:
     """Every interviewer's stock phrases — what they say between questions —
@@ -850,6 +922,7 @@ def create_session(
             ),
             resume_id=body.resume_id,
             revisit=revisit,
+            goal_config_id=str(body.goal_config_id) if body.goal_config_id else None,
         )
     except store.LiveSessionExists as exc:
         raise _live_conflict(exc) from exc
@@ -1067,6 +1140,10 @@ class HeardIn(BaseModel):
     part_index: int | None = Field(default=None, ge=0, le=20)
     #: How far through that part, 0–1.
     heard: float = Field(ge=0.0, le=1.0)
+    #: Whether the part's words had been on screen long enough to read
+    #: (2026-11-22). A student who read the question has it, whatever the
+    #: voice had reached; it is not put to them again.
+    read: bool = False
 
 
 @router.post("/interviews/{session_id}/heard", status_code=204)
@@ -1077,7 +1154,7 @@ def line_heard(
     heard. The line stays whole; the transcript dims the rest, and the
     interviewer reads it as far as it was heard."""
     try:
-        engine.heard(session_id, body.turn_id, body.part_index, body.heard)
+        engine.heard(session_id, body.turn_id, body.part_index, body.heard, read=body.read)
     except SessionNotFound as exc:
         raise HTTPException(status_code=404, detail="No such session.") from exc
     except (InvalidTransition, store.ConcurrentWrite) as exc:
@@ -1161,6 +1238,7 @@ def answer(
     body: AnswerIn,
     background: BackgroundTasks,
     engine: Engine = Depends(get_engine),
+    sessions: Callable[[], Session] = Depends(session_factory),
 ) -> SessionOut:
     """A typed answer. Returns the session with the interviewer's next line.
 
@@ -1182,6 +1260,11 @@ def answer(
     except (AnswerRejected, store.ConcurrentWrite) as exc:
         raise _conflict(exc) from exc
     background.add_task(_deliver, session_id)
+    # 2026-11-18: a question this answer closed joins the student's bank —
+    # the file is redrawn and its follow-ups written behind the interview.
+    background.add_task(
+        qbank.refresh, state.candidate_id, factory=sessions, upstreams=engine.upstreams
+    )
     return session_out(state)
 
 
@@ -1341,11 +1424,17 @@ def end_session(
     background: BackgroundTasks,
     body: EndRequest | None = None,
     engine: Engine = Depends(get_engine),
+    sessions: Callable[[], Session] = Depends(session_factory),
 ) -> SessionOut:
     """EC-6.10: ending early still produces a report — framed as a warm-up."""
     try:
-        ended = session_out(engine.end(session_id, (body or EndRequest()).reason))
+        state = engine.end(session_id, (body or EndRequest()).reason)
+        ended = session_out(state)
         background.add_task(_deliver, session_id)
+        # The last question closes with the session.
+        background.add_task(
+            qbank.refresh, state.candidate_id, factory=sessions, upstreams=engine.upstreams
+        )
         return ended
     except SessionNotFound as exc:
         raise HTTPException(status_code=404, detail="No such session.") from exc
@@ -1359,11 +1448,33 @@ def transcript(session_id: uuid.UUID, db: Session = Depends(get_session)) -> lis
     return store.load_state(db, session_id).transcript
 
 
+#: The goal line per finished session (2026-11-22): the notes page polls
+#: while write-ups are pending, and M22's Goal Context is not free to compute.
+_GOAL_LINES: dict[uuid.UUID, str | None] = {}
+
+
+def _goal_line(
+    upstreams: Upstreams,
+    candidate_id: uuid.UUID,
+    session_id: uuid.UUID,
+    built: report_module.SessionReport,
+) -> str | None:
+    if session_id not in _GOAL_LINES:
+        try:
+            context = upstreams.m22.context(candidate_id) if upstreams.m22 is not None else None
+        except Exception:  # noqa: BLE001 - M22 away is no line, never an error
+            context = None
+        asked = [(q.concept_id or "", q.topic or "") for q in built.questions if q.concept_id]
+        _GOAL_LINES[session_id] = report_module.goal_line(context, asked, utcnow().date())
+    return _GOAL_LINES[session_id]
+
+
 @router.get("/interviews/{session_id}/report", response_model=report_module.SessionReport)
 def session_report(
     session_id: uuid.UUID,
     background: BackgroundTasks,
     db: Session = Depends(get_session),
+    upstreams: Upstreams = Depends(get_upstreams),
     sessions: Callable[[], Session] = Depends(session_factory),
 ) -> report_module.SessionReport:
     """FR-6.18 — for every session, finished or not (AC-6.1)."""
@@ -1377,7 +1488,18 @@ def session_report(
         # and the library's marks — one student's, by their own id.
         history = {k: memory.attempts_for(db, state.candidate_id, k) for k in keys}
         marks = memory.marks(db, state.candidate_id, keys)
-        built = report_module.build(state, events, utcnow(), history=history, marks=marks)
+        # 2026-11-22: and beside their last go at the same IDEA, in an
+        # earlier interview, when this question is new to them.
+        earlier = {}
+        for q in built.questions:
+            if q.concept_id and q.concept_id not in earlier:
+                found = memory.earlier_on_concept(db, state.candidate_id, q.concept_id, session_id)
+                if found is not None:
+                    earlier[q.concept_id] = memory.concept_line(found, (q.topic or "").lower())
+        built = report_module.build(
+            state, events, utcnow(), history=history, marks=marks, earlier=earlier
+        )
+        built.goal_line = _goal_line(upstreams, state.candidate_id, session_id, built)
     if state.is_final:
         # 2026-10-24: each answer explained, written once after the session
         # (`notes_writer`). What is ready is attached; what is not is written
@@ -1588,6 +1710,7 @@ def _summaries(rows) -> list[SessionSummary]:
             started_at=r.started_at,
             ended_at=r.ended_at,
             end_reason=r.end_reason,
+            goal_config_id=r.source_ref if r.source_module == "M22" else None,
         )
         for r in rows
     ]

@@ -1,14 +1,14 @@
 # M06 — TODO · Mock Interview Engine
 
-> **Completion: 87%** — 20 of 26 functional requirements met, 5 partially. **Days 1–15 of 15 are done — the build order is complete**, plus two pieces pulled forward out of days 9 and 11 because they were shipped-today defects rather than missing features (see below). Since 2026-10-24 **the notes say how each answer went**: correct, partly correct, too vague, incorrect or not answered — decided by the interview, never by a model — and each answer is explained in the student's own words, checked before it is shown ([the report](M06_NOTES.md)). Since 2026-10-23 **the interviewer judges an answer before it speaks**: a wrong answer is challenged in the student's own words, difficulty moves per topic and only for the interview, a question that asks two things is asked one at a time, every decision says why, and the notes quote what was said ([the report](M06_OVERHAUL.md)). Since day 15 **the build order is finished and what is left is named**: what waits on another module, what waits on a person (human evaluation, round 1, prepared), and what M06 still owes itself. Since day 14 **the full chain runs live with M04's guard on** — five real services, the real model, a student's answers reaching M13 and moving M04's skill graph — and a scripted student drives twenty sessions across the four modes on every run of the suite. Since day 13 **every route has a screen** — or a named caller — and a gate fails the build the day one does not; the setup offers the four modes and honours a job description handed over, the preview says who runs each part, and §7's last three routes exist. Since day 12 **a session degrades instead of breaking**: a failing model is noticed turn by turn, the session wraps up early and then stops asking it, and if everything fails the student gets an apology and an honest record rather than a spinner. The notes now carry M13's own words about each answer — never its numbers. Since day 11 **a session survives the student leaving**: the clock stops while their stage is gone, they come back to "we were on question 2 of Data structures", silence gets a prompt rather than a stare, and the spec's five chaos scenarios pass with nothing done twice. Since day 10 **a session keeps time like an interviewer**: it narrows at 70%, hands over to the closing at 90%, holds Final Boss to its clock, re-plans at most twice from what it saw, and the closing is where the student asks. Since day 9 **a mock is a panel**: seven personas as data, four modes as one table, and a guard that reads what the student sends as well as what the interviewer says. On 2026-09-20 **the platform's core loop closed for the first time**: a student consents (M04), is asked a question from M05's bank, answers it in M06, M13 scores the answer, and M04's skill graph moves — Hashing and Time Complexity to `emerging`, with the evidence resolving to the student's own sentence. Six backends and the shell, running together, through one origin on `:5173`. Since day 5 the **mock** path runs on M02's real plan rather than a stub: rounds that are named, priced, previewed, droppable, and that end and begin out loud. The **defend drill** path runs whole.
+> **Completion: 92%** — 22 of 26 functional requirements met, 4 partially. Since 2026-12-02 **the student's own questions at the close are scored** (M13's `closing_questions` rubric; the closing is one thread, so the question asked before "anything else?" is no longer dropped), and **Final Boss may say one false thing on purpose** — an authored misconception, once an interview at most — scored on its own under M13's `push_back`, where agreeing is a note and never a penalty, and revealed in the notes. **Days 1–15 of 15 are done — the build order is complete**, plus two pieces pulled forward out of days 9 and 11 because they were shipped-today defects rather than missing features (see below). Since 2026-10-24 **the notes say how each answer went**: correct, partly correct, too vague, incorrect or not answered — decided by the interview, never by a model — and each answer is explained in the student's own words, checked before it is shown ([the report](M06_NOTES.md)). Since 2026-10-23 **the interviewer judges an answer before it speaks**: a wrong answer is challenged in the student's own words, difficulty moves per topic and only for the interview, a question that asks two things is asked one at a time, every decision says why, and the notes quote what was said ([the report](M06_OVERHAUL.md)). Since day 15 **the build order is finished and what is left is named**: what waits on another module, what waits on a person (human evaluation, round 1, prepared), and what M06 still owes itself. Since day 14 **the full chain runs live with M04's guard on** — five real services, the real model, a student's answers reaching M13 and moving M04's skill graph — and a scripted student drives twenty sessions across the four modes on every run of the suite. Since day 13 **every route has a screen** — or a named caller — and a gate fails the build the day one does not; the setup offers the four modes and honours a job description handed over, the preview says who runs each part, and §7's last three routes exist. Since day 12 **a session degrades instead of breaking**: a failing model is noticed turn by turn, the session wraps up early and then stops asking it, and if everything fails the student gets an apology and an honest record rather than a spinner. The notes now carry M13's own words about each answer — never its numbers. Since day 11 **a session survives the student leaving**: the clock stops while their stage is gone, they come back to "we were on question 2 of Data structures", silence gets a prompt rather than a stare, and the spec's five chaos scenarios pass with nothing done twice. Since day 10 **a session keeps time like an interviewer**: it narrows at 70%, hands over to the closing at 90%, holds Final Boss to its clock, re-plans at most twice from what it saw, and the closing is where the student asks. Since day 9 **a mock is a panel**: seven personas as data, four modes as one table, and a guard that reads what the student sends as well as what the interviewer says. On 2026-09-20 **the platform's core loop closed for the first time**: a student consents (M04), is asked a question from M05's bank, answers it in M06, M13 scores the answer, and M04's skill graph moves — Hashing and Time Complexity to `emerging`, with the evidence resolving to the student's own sentence. Six backends and the shell, running together, through one origin on `:5173`. Since day 5 the **mock** path runs on M02's real plan rather than a stub: rounds that are named, priced, previewed, droppable, and that end and begin out loud. The **defend drill** path runs whole.
 >
-> Met: plan assembly over M02 (FR-6.1) and its preview (FR-6.2), segments with a persona each (FR-6.3), the probe ladder and break depths (FR-6.5, 6.6), hints at a published price (FR-6.7), modes as configs (FR-6.8), pause (FR-6.12), reconnect and resume (FR-6.13), evaluation off the hot path (FR-6.14), the interviewer's blind view (FR-6.15), fixed context (FR-6.16), a report for every session (FR-6.18), re-planning (FR-6.4), Final Boss (FR-6.9), pacing and the reserved closing (FR-6.17), the drill (FR-6.23), the M02 ledger (FR-6.24), the M05 θ seam (FR-6.25), identity (FR-6.26).
+> Met: plan assembly over M02 (FR-6.1) and its preview (FR-6.2), segments with a persona each (FR-6.3), the probe ladder and break depths (FR-6.5, 6.6), hints at a published price (FR-6.7), modes as configs (FR-6.8), pause (FR-6.12), reconnect and resume (FR-6.13), evaluation off the hot path (FR-6.14), the interviewer's blind view (FR-6.15), fixed context (FR-6.16), a report for every session (FR-6.18), re-planning (FR-6.4), Final Boss (FR-6.9), pacing and the reserved closing (FR-6.17), the drill (FR-6.23), the M02 ledger (FR-6.24), the M05 θ seam (FR-6.25), identity (FR-6.26), steelman probes (FR-6.20, 2026-12-02), closing questions scored (FR-6.21, 2026-12-02).
 >
-> Partly: the modalities beyond text (FR-6.10, 6.11, 6.22 — voice waits on M11, the editor on M07, the canvas on M08), the trace's offline harness and Langfuse export (FR-6.19), and closing questions (FR-6.21 — recorded and shown; scoring them waits on a rubric). Blocked: steelman (FR-6.20), on M13's `push_back` rubric.
+> Partly: the modalities beyond text (FR-6.10, 6.11, 6.22 — voice waits on M11, the editor on M07, the canvas on M08), and the trace's offline harness and Langfuse export (FR-6.19).
 >
 > _Day 6 moved no requirement across a line, and the number is right not to move: it deepened FR-6.3 (rounds now end, begin and say so) without completing it, because per-segment personas wait on day 9. The measure counts requirements, not work — which is the point of having one._
 >
-> _Method: `(met + ½ × partial) ÷ total`, audited against shipped code, 2026-09-17; re-checked 2026-10-04 and 2026-10-17: unchanged. One measure applied the same way to all nineteen modules so they compare; it counts requirements, not screens or gates._
+> _Method: `(met + ½ × partial) ÷ total`, audited against shipped code, 2026-09-17; re-checked 2026-10-04 and 2026-10-17: unchanged; re-checked 2026-12-02: FR-6.20 and FR-6.21 met (87% → 92%). One measure applied the same way to all nineteen modules so they compare; it counts requirements, not screens or gates._
 
 Task list for taking **M6 — Mock Interview Engine** to 100% of [M06_Mock_Interview_Engine.md](M06_Mock_Interview_Engine.md) (Revision 2).
 
@@ -22,6 +22,12 @@ Task list for taking **M6 — Mock Interview Engine** to 100% of [M06_Mock_Inter
 - **Platform_Core:** v0.40.0 on the backend (since 2026-10-24: the `writing` tier the notes are written on), v0.39.0 on the frontend (since 2026-10-21). The router guard is `ai_core.guard`'s; the two staff routes are `require_role(admin)`; M05 and M04 are asked as a module with `ai_core.service`; who the browser is comes from `@ai/core`'s session
 
 Legend: ✅ done · 🟡 partly done · ⬜ not started · ⛔ blocked on another module
+
+### 2026-11-17 — the student's picture on their tile
+
+- ✅ With the camera off, the student's tile shows their picture from Settings
+  instead of the "You" circle. The host provides it (`SelfPhotoContext`, like
+  `MockTargetsContext`); standalone keeps the circle. Tests: **773 passed**.
 
 ---
 
@@ -1375,8 +1381,8 @@ than it is spoken); and *"we don't want dummy faces in the interview"*.
 ### What is left — and whose it is
 
 **Waiting on another module:**
-- FR-6.20 (steelman) waits on M13's `push_back` rubric.
-- FR-6.21's scoring waits on a rubric for questions.
+- ~~FR-6.20 (steelman) waits on M13's `push_back` rubric.~~ Done 2026-12-02.
+- ~~FR-6.21's scoring waits on a rubric for questions.~~ Done 2026-12-02.
 - Voice (FR-6.10 and FR-6.22's voice half) waits on M11 — the browser mic
   (2026-10-04) and the browser voice (2026-10-05) are interims; the editor on M07;
   the canvas on M08; the camera on M12.
@@ -1404,7 +1410,7 @@ than it is spoken); and *"we don't want dummy faces in the interview"*.
 - Unreviewed key points in the notes for drafted items, and the stale README
   (2026-10-22 above).
 
-Still open: FR-6.20 blocked, and FR-6.10, FR-6.11, FR-6.19, FR-6.21, FR-6.22 partial —
+Still open (2026-12-02): FR-6.10, FR-6.11, FR-6.19, FR-6.22 partial —
 each row below says what it waits on.
 
 ---
@@ -1434,8 +1440,8 @@ Spec §4, Revision 2. This is the authoritative list.
 | FR-6.17 | ✅ 70%: announced, and in the enforced modes the plan narrows by M02 priority and says so; 90%: the closing takes over; a question is never asked without time to answer it; ahead of schedule, one rung deeper | P0 | 1 |
 | FR-6.18 | ✅ A report for every session — ended, aborted, or crashed half-way; built from the log | P0 | 1 |
 | FR-6.19 | 🟡 `/trace` serves the log, every model call, and a replay equality check, asserted over twenty scripted sessions on every run (day 14); an offline re-run harness and the Langfuse export are not built | P0 | 1 |
-| FR-6.20 | ⛔ Steelman probes, dispatched against `push_back` | P1 | blocked — M13 rubric |
-| FR-6.21 | 🟡 ✅ The closing runs and records the student's questions (two at most), shown in the notes · ⛔ scoring them | P1 | 1 · scoring blocked — rubric |
+| FR-6.20 | ✅ Steelman probes, dispatched against `push_back` (2026-12-02): Final Boss only, once an interview, an AUTHORED misconception (`steelman.py`); the reply is kept out of the answer and queued alone (`outbox.enqueue_push_back`), restating moves carry the mark, the draw is seeded per step; the notes reveal it (`steelman_claim/reply/feedback`). `test_steelman.py` | P1 | 1 |
+| FR-6.21 | ✅ The closing runs, records the student's questions (two at most), and since 2026-12-02 scores them under M13's `closing_questions` on M13's closing package (`outbox.CLOSING_QUESTION_ID`); the closing is one thread (`thread_of`), and M13's words show under "Your questions" (`your_questions_feedback`). `test_closing.py` | P1 | 1 |
 | FR-6.22 | 🟡 Text measured at ≈ 2.0 s p95 to first visible token, inside the gate | P0 | 1·text · voice ⛔ M11 |
 | FR-6.23 | ✅ Defend drill — M01's contract, end to end, on the live model | P0 | 1 |
 | FR-6.24 | ✅ M02 ledger: `asked` and `answered` with the turn, and `skipped` for every requirement behind a segment the plan dropped or the student removed | P0 | 1 |
@@ -1491,7 +1497,7 @@ difference between a demo and a product.
 | EC-6.12 | ✅ LLM provider outage | Item stems and templates verbatim, rule strategist, eval stays queued, session completes — the ladder's panic rung, with a one-minute probe back |
 | EC-6.13 | ✅ Two sessions in parallel | Blocked with an explanation and the id to resume; a unique nullable `occupying_key` enforces it at the database |
 | EC-6.14 | ✅ Pauses and never returns | Auto-close after 30 min; partial report — the sweeper, since the fix inserted before day 9 |
-| EC-6.15 | ⛔ Steelman accepted by a correct student | Blocked with FR-6.20 |
+| EC-6.15 | ✅ Steelman accepted by a correct student | Push-back scored positively; agreeing is a note, not a penalty — M13's `push_back` `evidence_floor: 3` sends M04 nothing below a correction (2026-12-02) |
 | EC-6.16 | ✅ Coding round with no editor | Dropped at plan time, with the reason on the preview and `skipped` owed to M02 (`test_a_coding_round_is_dropped_and_owed_to_m02_as_skipped`) — every coding round until M07 exists |
 | EC-6.17 | ⛔ Camera denied after opting in | Phase 3 (M12) |
 
@@ -1536,7 +1542,7 @@ the other module's TODO once raised; tick it here when it has been. **Day 15 (20
 | M04 | consent lookup route — until it existed, M13 emitted **no observations at all** | ✅ landed (`5e01e8d`): `GET`/`POST /v1/candidates/{id}/consent` |
 | M04 | a route to register an artifact, so evidence can resolve | ✅ landed (`5e01e8d`): `POST /v1/candidates/{id}/artifacts` |
 | M04 | source `recent_sessions` from M06 | ⬜ raised (`Memory` `265774f`) |
-| M13 | `push_back` rubric variant (unblocks FR-6.20) | ⬜ raised (`40c1846`) |
+| M13 | `push_back` rubric variant (unblocks FR-6.20) | ✅ landed 2026-12-02, with `closing_questions` |
 | M13 | `cs_core` and `communication` rubrics | ⬜ raised (`40c1846`) |
 | M13 | read `M04_SERVICE_SECRET`, as M04 and M15 do, not `SERVICE_SECRET` | ✅ landed (`bdf31bb`) |
 | M04 | guard every candidate route — it failed OPEN with no secret configured | ✅ landed (`97daa17`); M06 forwards the student on profile-summary and artifacts (`284634e`) |
@@ -1568,8 +1574,6 @@ wired, and is listed so it is not mistaken for an oversight.
 | Coding segments | M07 |
 | Canvas segments | M08 (Phase 2) |
 | Camera / presence | M12 (Phase 3) |
-| Steelman (FR-6.20, EC-6.15) | M13 `push_back` rubric |
-| Scoring closing questions (FR-6.21) | a rubric |
 | Mode-dependent item difficulty | M05 `difficulty_offset` |
 | Scored drill turns | M05 grounded items from M01 claims (Phase 2) |
 | The report, long-term | M19 |

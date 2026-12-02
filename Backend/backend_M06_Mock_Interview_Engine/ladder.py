@@ -222,6 +222,19 @@ def decide(
         return Outcome(Move(kind="give_time"), success=None, reason="asked for a moment")
     if ctx.cut_off and "resume_cut" not in moves:
         return Outcome(Move(kind="resume_cut"), success=None, reason="the answer was cut off")
+    if "steelman" in moves:
+        # FR-6.20: the reply to a deliberately false claim is scored on its own
+        # (M13's push_back rubric) and shown in the notes. Live, the panel does
+        # not say whether the student caught it, and the question is over: a
+        # follow-up here would judge a disagreement as an answer to the question.
+        # Anything said since the claim only restated it (the requests above
+        # are answered first), so this is the reply.
+        return Outcome(
+            Move(kind="move_on"),
+            success=None,
+            left="held",
+            reason="after a deliberately false claim (FR-6.20): on to the next question",
+        )
     if (verdict.ambiguous or category == "ambiguous") and "clarify" not in moves[-1:]:
         # Once. A second unclear answer is treated as the answer it is.
         return Outcome(Move(kind="clarify"), success=None, reason="could be read two ways: clarify")

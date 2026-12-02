@@ -30,6 +30,13 @@ def _service_secret(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_coach(monkeypatch):
+    """M17 hears every answer by default (2026-11-22); the suite opens no
+    sockets to a coach that is not running. tests/test_m17_emit.py turns it on."""
+    monkeypatch.setenv("M06_M17_BASE_URL", "off")
+
+
+@pytest.fixture(autouse=True)
 def _fixed_seating(request, monkeypatch):
     """The panel rotates by session id (2026-10-07), and tests mint session
     ids at random — so every run would seat a different panel. The suite pins
@@ -44,6 +51,19 @@ def _fixed_seating(request, monkeypatch):
         from backend_M06_Mock_Interview_Engine.orchestration import graph
 
         monkeypatch.setattr(graph, "word_draw", lambda seed, key: 0.0)
+
+
+@pytest.fixture(autouse=True)
+def _quiet_question_bank(request, monkeypatch, tmp_path):
+    """The question bank (2026-11-18) keeps its files under the test's own
+    temporary folder, never the developer's. And the redraw behind every
+    answer is off — hundreds of answers in the suite would each draw a PDF —
+    except in a test marked `qbank`, which is about exactly that."""
+    monkeypatch.setenv("M06_QBANK_DIR", str(tmp_path / "qbank"))
+    if "qbank" not in request.keywords:
+        from backend_M06_Mock_Interview_Engine import qbank
+
+        monkeypatch.setattr(qbank, "refresh", lambda *args, **kwargs: None)
 
 
 @pytest.fixture(autouse=True)

@@ -38,6 +38,7 @@ from . import (
     degrade,
     delivery,
     difficulty,
+    m17_emit,
     memory,
     outbox,
     pacing,
@@ -68,7 +69,7 @@ from .contracts import (
     category_of,
 )
 from .items import Item, from_dict, from_drill, from_m05, to_dict
-from .ladder import LadderConfig, Outcome
+from .ladder import RESTATING, LadderConfig, Outcome
 from .llm import LLM, LLMResult, get_llm
 from .models import InterviewSession, LLMCall, SessionEvent
 from .modes import mode_config
@@ -272,6 +273,14 @@ class Thought:
     parts: tuple[dict[str, str], ...] = ()
 
 
+def _restates_a_steelman(state: SessionState, move) -> bool:
+    """True when `move` only puts the open steelman claim again (FR-6.20)."""
+    if move is None or move.kind not in RESTATING:
+        return False
+    last = next((t for t in reversed(state.transcript) if t.role == "interviewer"), None)
+    return bool(last is not None and last.deliberately_false)
+
+
 def ladder_config(state: SessionState) -> LadderConfig:
     """The ladder's rules for this state — the persona's depth, the mode's
     hints and steelman flag.
@@ -291,8 +300,17 @@ def ladder_config(state: SessionState) -> LadderConfig:
     ahead = state.extra_depth_segment is not None
     extra = 1 if ahead and state.current_segment >= state.extra_depth_segment else 0
     item = state.current_item or {}
+    # FR-6.20: a steelman asserts an AUTHORED misconception — false by
+    # construction, never a model's guess that might be true — once at most
+    # per interview, and never on a retry.
+    steelman = (
+        mode.steelman_enabled
+        and bool(item.get("misconceptions"))
+        and not state.ladder_is_retry
+        and not any(t.deliberately_false for t in state.transcript)
+    )
     return LadderConfig(
-        steelman_enabled=mode.steelman_enabled,
+        steelman_enabled=steelman,
         steelman_rate=mode.steelman_rate,
         hints_available=mode.hints and who.hints_available,
         max_depth=min(who.max_depth + extra, DEPTH_CAP),
@@ -753,6 +771,13 @@ class Engine:
         """
         coverage, requirements = self._coverage(row, state)
         studied = self._studied(row, state)
+        blueprint = self._goal_blueprint(row, state)
+        goal_title, goal_mix = (None, ()) if blueprint else self._goal_mix(row, state)
+        goal_concepts = [
+            str(c)
+            for part in (blueprint or {}).get("segments") or []
+            for c in part.get("concept_ids") or []
+        ] + [c for _, _, ids in goal_mix for c in ids]
         # §6.1 steps 3–4: M04's posterior for what this posting asks about,
         # handed to M05 BEFORE the availability probe selects against it.
         # Until 2026-09-30 nothing fetched it, so every session's CAT started
@@ -762,7 +787,8 @@ class Engine:
             row,
             [c for r in requirements for c in (r.get("concept_ids") or [])]
             + list(state.focus_concepts)
-            + list(studied),
+            + list(studied)
+            + goal_concepts,
         )
         rubrics = self._rubrics()
         scoreable = tuple(str(r["round_type"]) for r in rubrics) or (DEFAULT_ROUND_TYPE,)
@@ -773,6 +799,9 @@ class Engine:
         candidates = (state.track,) if state.track else scoreable
         # A resume interview's questions are M01's and a revisit's are the
         # student's own choices: neither asks M05 what it can serve.
+        if blueprint:
+            # A goal interview asks only in its blueprint's tracks.
+            candidates = tuple(dict.fromkeys(str(p.get("track")) for p in blueprint["segments"]))
         round_types = (
             ()
             if resume_only or state.revisit
@@ -801,6 +830,9 @@ class Engine:
                 ),
                 resume_only=resume_only,
                 revisit=tuple(r.get("item") or {} for r in state.revisit),
+                blueprint=blueprint,
+                goal_mix=goal_mix,
+                goal_title=goal_title,
             )
         )
         store.record(
@@ -818,6 +850,67 @@ class Engine:
                 turn_id=None,
             )
             self.db.commit()
+
+    def _goal_mix(
+        self, row: InterviewSession, state: SessionState
+    ) -> tuple[str | None, tuple[tuple[str, float, tuple[str, ...]], ...]]:
+        """The student's primary career goal, in tracks, for a MIXED interview
+        (2026-11-13): `(title, ((track, share, concept_ids), ...))`, or
+        `(None, ())`. A picked track, a focus, a posting, a revisit or a goal
+        interview already decides what is asked, so M22 is not asked for them.
+
+        Optional like every upstream, and not a degradation when absent: a
+        student with no goal, or M22 down, gets the mixed interview as it was."""
+        if (
+            state.track
+            or state.focus_concepts
+            or state.jd_id is not None
+            or state.revisit
+            or state.goal_config_id
+        ):
+            return None, ()
+        up = self.upstreams
+        if not up.available("M22"):
+            return None, ()
+        try:
+            context = up.m22.context(row.candidate_id) or {}
+        except (UpstreamUnavailable, AttributeError) as exc:
+            log.info("M06: M22 goal context unavailable for %s: %s", row.id, exc)
+            return None, ()
+        goals = [g for g in context.get("goals") or [] if isinstance(g, dict)]
+        primary = next(
+            (g for g in goals if g.get("goal_id") == context.get("primary_goal_id")),
+            goals[0] if goals else None,
+        )
+        if primary is None:
+            return None, ()
+        concepts = primary.get("track_concepts") or {}
+        mix = tuple(
+            (str(track), float(share), tuple(str(c) for c in concepts.get(track) or []))
+            for track, share in (primary.get("track_shares") or {}).items()
+            if share
+        )
+        return (str(primary.get("title") or "") or None), mix
+
+    def _goal_blueprint(self, row: InterviewSession, state: SessionState) -> dict | None:
+        """M22's blueprint for a goal interview (2026-11-12), or None.
+
+        Read once, at planning: the plan then holds the parts, so a goal
+        changed mid-interview does not change the interview being sat. With
+        M22 down the session is planned as an ordinary mixed interview, and
+        the plan screen says why."""
+        if not state.goal_config_id:
+            return None
+        up = self.upstreams
+        if not up.available("M22"):
+            self._degraded(row, "M22")
+            return None
+        try:
+            body = up.m22.blueprint(state.goal_config_id, row.candidate_id, state.requested_minutes)
+        except UpstreamUnavailable as exc:
+            self._degraded(row, "M22", exc)
+            return None
+        return body if isinstance(body, dict) and body.get("segments") else None
 
     def _claims(self, row: InterviewSession, state: SessionState) -> tuple[dict, ...]:
         """M01's risky and vague claims, for the project segment (§6.1).
@@ -1186,6 +1279,16 @@ class Engine:
             self._replay = None
             raise AnswerRejected(str(exc)) from exc
         self._note_delivery(row, answer_index, text, asr)
+        # M17, the communication coach (2026-11-22): every closed answer, so
+        # "how you said it" has something behind it. Best effort, never raises.
+        m17_emit.send_turn(
+            turn_id=str(_turn_id(row.id, answer_index)),
+            candidate_id=str(row.candidate_id),
+            text=text,
+            spoken=asr is not None,
+            duration_ms=round(asr["duration_s"] * 1000) if asr and asr.get("duration_s") else None,
+            question=asked.text,
+        )
         try:
             return self.continue_session(session_id)
         finally:
@@ -1723,6 +1826,14 @@ class Engine:
         queued = outbox.enqueue_thread(
             self.db, state, question.turn_id, item, decisions=decisions, key_point_ids=scope
         )
+        rows = [queued] if queued is not None else []
+        for reply in answered:
+            # FR-6.20: a reply to a deliberately false claim is left out of the
+            # answer above and scored on its own, under push_back.
+            if reply.deliberately_false:
+                pushed = outbox.enqueue_push_back(self.db, state, reply, item)
+                if pushed is not None:
+                    rows.append(pushed)
         first = next((t for t in answered if t.text.strip()), answered[0])
         segment = next(
             (
@@ -1741,14 +1852,16 @@ class Engine:
                 turn_id=first.turn_id,
             )
         self.db.commit()
-        if queued is not None:
+        for owed in rows:
+            # One event per evaluation owed, each keyed by its own turn, so the
+            # pending count matches what M13 will send back.
             store.record(
                 self.db,
                 row,
                 "evaluation.queued",
                 step="queue",
-                turn_index=queued_index(state, queued.turn_id, first.turn_index),
-                payload={"delta": 1, "turn_id": str(queued.turn_id)},
+                turn_index=queued_index(state, owed.turn_id, first.turn_index),
+                payload={"delta": 1, "turn_id": str(owed.turn_id)},
             )
         try:
             memory.remember(self.db, self.state(row.id), question, decisions, item, how=how)
@@ -1946,6 +2059,13 @@ class Engine:
                 "concept_id": item.concept_id,
                 "probe_depth": depth,
                 "probe_move": move.kind if move else None,
+                # FR-6.20: this line is false on purpose, and the reply to it
+                # is scored under push_back — never as an answer. A move that
+                # only restates the open claim ("can you say that again?")
+                # carries the mark, or the reply after it would be scored as
+                # an answer (Trap 10).
+                "deliberately_false": bool(move and move.kind == "steelman")
+                or _restates_a_steelman(state, move),
                 "modality": "verbal",
                 "new_question": result.new_question,
                 "item": to_dict(item),
@@ -2205,7 +2325,13 @@ class Engine:
         return asked
 
     def heard(
-        self, session_id: uuid.UUID, turn_id: uuid.UUID, part_index: int | None, heard: float
+        self,
+        session_id: uuid.UUID,
+        turn_id: uuid.UUID,
+        part_index: int | None,
+        heard: float,
+        *,
+        read: bool = False,
     ) -> SessionState:
         """M11's FR-11.9: the student started speaking over an interviewer line
         — here, in this part, this far through. Recorded once per line: the
@@ -2221,7 +2347,12 @@ class Engine:
             "turn.heard",
             step=f"heard:{turn.turn_index}",
             turn_index=turn.turn_index,
-            payload={"turn_id": str(turn_id), "part_index": part_index, "heard": heard},
+            payload={
+                "turn_id": str(turn_id),
+                "part_index": part_index,
+                "heard": heard,
+                "read": read,
+            },
         )
         return self.state(session_id)
 

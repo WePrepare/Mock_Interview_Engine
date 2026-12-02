@@ -72,6 +72,16 @@
       "base_url": "http://127.0.0.1:8101",
       "health_path": "/health",
       "required": false
+    },
+    {
+      "module": "M22",
+      "name": "Follow Your Goal",
+      "repo": "https://github.com/MNEMOS-PREP/Follow_Your_Goal",
+      "reason": "goal interviews: the blueprint of a goal's interview configuration (areas, shares, concepts)",
+      "on_missing": "Goal interviews are planned as ordinary mixed interviews until Follow Your Goal is back.",
+      "base_url": "http://127.0.0.1:8122",
+      "health_path": "/health",
+      "required": false
     }
   ],
 
@@ -87,6 +97,7 @@
     { "module": "M04", "takes": "recent sessions for the profile summary" },
     { "module": "M01", "takes": "the session id and URL for a defend drill" },
     { "module": "M16", "takes": "break depths per concept, per session" },
+    { "module": "M17", "takes": "each closed answer, its words and timing, for communication coaching (best effort, 2026-11-22)" },
     { "module": "M19", "takes": "the session event log: transcript, plan, re-plans, pacing" }
   ]
 }

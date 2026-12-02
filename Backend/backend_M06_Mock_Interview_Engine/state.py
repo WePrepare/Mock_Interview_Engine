@@ -80,6 +80,10 @@ class SessionState(BaseModel):
     #: 2026-10-22: questions from the student's library to practise again —
     #: each `{entry_id, question_key, item}`, in the order they chose.
     revisit: list[dict] = Field(default_factory=list)
+    #: 2026-11-12: the M22 interview configuration (one version) this session
+    #: was started under. Its blueprint decides the parts and their questions'
+    #: concepts; None is every other kind of interview.
+    goal_config_id: str | None = None
     #: M04's pinned summary text (AC-4.13). The interviewer's cached prefix.
     profile_prefix: str = ""
 
@@ -287,6 +291,7 @@ def _created(_s: SessionState | None, p: dict, at: datetime) -> SessionState:
         include_resume=bool(p.get("include_resume", "track" not in p)),
         resume_id=UUID(str(p["resume_id"])) if p.get("resume_id") else None,
         revisit=list(p.get("revisit") or []),
+        goal_config_id=p.get("goal_config_id"),
         flags=SessionFlags(pauses_allowed=pause_allowance(int(p.get("requested_minutes", 45)))),
         created_at=at,
     )
@@ -361,6 +366,7 @@ def _question_asked(s: SessionState, p: dict, at: datetime) -> None:
             concept_id=str(p.get("concept_id") or ""),
             probe_depth=int(p.get("probe_depth", 0)),
             probe_move=move,
+            deliberately_false=bool(p.get("deliberately_false")),
             retry=retry or s.ladder_is_retry,
             speaker_id=p.get("speaker_id")
             or _persona_at(s, int(p.get("segment_index", s.current_segment))),
@@ -407,6 +413,9 @@ def _answer_received(s: SessionState, p: dict, at: datetime) -> None:
             rubric_round_type=asked.rubric_round_type if asked else None,
             probe_depth=asked.probe_depth if asked else 0,
             hint_level_used=s.hint_level,
+            # A reply to a deliberately false claim (FR-6.20) carries the mark,
+            # so the outbox scores it on its own and never as an answer.
+            deliberately_false=asked.deliberately_false if asked else False,
             retry=asked.retry if asked else False,
             asr_confidence=(p.get("asr") or {}).get("mean_confidence"),
             unsure=[tuple(r) for r in (p.get("asr") or {}).get("unsure") or []],
@@ -777,6 +786,7 @@ def _turn_heard(s: SessionState, p: dict, _at: datetime) -> None:
         return
     turn.heard_part = int(p.get("part_index") or 0)
     turn.heard = max(0.0, min(1.0, float(p.get("heard", 1.0))))
+    turn.read = bool(p.get("read", False))
 
 
 def _step_failed(s: SessionState, _p: dict, _at: datetime) -> None:

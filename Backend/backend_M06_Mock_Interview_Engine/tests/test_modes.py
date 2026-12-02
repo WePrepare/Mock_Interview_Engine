@@ -174,7 +174,9 @@ def test_the_ladder_goes_as_deep_as_the_persona(db):
         row = live(engine, mode)
         config = ladder_config(engine.state(row.id))
         depths[mode] = config.max_depth
-        assert config.steelman_enabled is False, "FR-6.20 is blocked in every mode"
+        # FR-6.20 needs an authored misconception to assert; the stub bank has
+        # none, so no mode may (`test_steelman.py` has the cases that do).
+        assert config.steelman_enabled is False
     assert depths["final_boss"] == 5
     assert depths["practice"] == 2
 
