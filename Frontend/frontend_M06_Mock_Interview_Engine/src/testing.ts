@@ -66,6 +66,7 @@ export function report(questions: QuestionReport[], extra: Partial<SessionReport
     framing: "That was a fair interview.",
     questions,
     your_questions: [],
+    your_questions_feedback: [],
     plan_changes: [],
     notes: [],
     persona_note: "Asked by the panel.",

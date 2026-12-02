@@ -69,7 +69,7 @@ from .contracts import (
     category_of,
 )
 from .items import Item, from_dict, from_drill, from_m05, to_dict
-from .ladder import LadderConfig, Outcome
+from .ladder import RESTATING, LadderConfig, Outcome
 from .llm import LLM, LLMResult, get_llm
 from .models import InterviewSession, LLMCall, SessionEvent
 from .modes import mode_config
@@ -273,6 +273,14 @@ class Thought:
     parts: tuple[dict[str, str], ...] = ()
 
 
+def _restates_a_steelman(state: SessionState, move) -> bool:
+    """True when `move` only puts the open steelman claim again (FR-6.20)."""
+    if move is None or move.kind not in RESTATING:
+        return False
+    last = next((t for t in reversed(state.transcript) if t.role == "interviewer"), None)
+    return bool(last is not None and last.deliberately_false)
+
+
 def ladder_config(state: SessionState) -> LadderConfig:
     """The ladder's rules for this state — the persona's depth, the mode's
     hints and steelman flag.
@@ -292,8 +300,17 @@ def ladder_config(state: SessionState) -> LadderConfig:
     ahead = state.extra_depth_segment is not None
     extra = 1 if ahead and state.current_segment >= state.extra_depth_segment else 0
     item = state.current_item or {}
+    # FR-6.20: a steelman asserts an AUTHORED misconception — false by
+    # construction, never a model's guess that might be true — once at most
+    # per interview, and never on a retry.
+    steelman = (
+        mode.steelman_enabled
+        and bool(item.get("misconceptions"))
+        and not state.ladder_is_retry
+        and not any(t.deliberately_false for t in state.transcript)
+    )
     return LadderConfig(
-        steelman_enabled=mode.steelman_enabled,
+        steelman_enabled=steelman,
         steelman_rate=mode.steelman_rate,
         hints_available=mode.hints and who.hints_available,
         max_depth=min(who.max_depth + extra, DEPTH_CAP),
@@ -1809,6 +1826,14 @@ class Engine:
         queued = outbox.enqueue_thread(
             self.db, state, question.turn_id, item, decisions=decisions, key_point_ids=scope
         )
+        rows = [queued] if queued is not None else []
+        for reply in answered:
+            # FR-6.20: a reply to a deliberately false claim is left out of the
+            # answer above and scored on its own, under push_back.
+            if reply.deliberately_false:
+                pushed = outbox.enqueue_push_back(self.db, state, reply, item)
+                if pushed is not None:
+                    rows.append(pushed)
         first = next((t for t in answered if t.text.strip()), answered[0])
         segment = next(
             (
@@ -1827,14 +1852,16 @@ class Engine:
                 turn_id=first.turn_id,
             )
         self.db.commit()
-        if queued is not None:
+        for owed in rows:
+            # One event per evaluation owed, each keyed by its own turn, so the
+            # pending count matches what M13 will send back.
             store.record(
                 self.db,
                 row,
                 "evaluation.queued",
                 step="queue",
-                turn_index=queued_index(state, queued.turn_id, first.turn_index),
-                payload={"delta": 1, "turn_id": str(queued.turn_id)},
+                turn_index=queued_index(state, owed.turn_id, first.turn_index),
+                payload={"delta": 1, "turn_id": str(owed.turn_id)},
             )
         try:
             memory.remember(self.db, self.state(row.id), question, decisions, item, how=how)
@@ -2032,6 +2059,13 @@ class Engine:
                 "concept_id": item.concept_id,
                 "probe_depth": depth,
                 "probe_move": move.kind if move else None,
+                # FR-6.20: this line is false on purpose, and the reply to it
+                # is scored under push_back — never as an answer. A move that
+                # only restates the open claim ("can you say that again?")
+                # carries the mark, or the reply after it would be scored as
+                # an answer (Trap 10).
+                "deliberately_false": bool(move and move.kind == "steelman")
+                or _restates_a_steelman(state, move),
                 "modality": "verbal",
                 "new_question": result.new_question,
                 "item": to_dict(item),

@@ -168,6 +168,12 @@ class QuestionReport(BaseModel):
     #: Who asked it (FR-6.3) — a panel is several people, and the notes say
     #: which of them this was.
     asked_by: str | None = None
+    #: FR-6.20 (2026-12-02): the false claim the interviewer made on purpose,
+    #: the student's reply, and M13's words on that reply (`push_back`).
+    #: Revealed here, never live: the notes are where the student learns it.
+    steelman_claim: str | None = None
+    steelman_reply: str | None = None
+    steelman_feedback: list[Feedback] = Field(default_factory=list)
     #: §15.4: the student took a Practice retry on this one. The first
     #: attempt is the one scored; the retry is recorded beside it.
     retried: bool = False
@@ -281,8 +287,10 @@ class SessionReport(BaseModel):
     framing: str
     questions: list[QuestionReport]
     #: FR-6.21: what the student asked the interviewer, in their words.
-    #: Recorded, not scored — there is no rubric for a question yet.
     your_questions: list[str] = Field(default_factory=list)
+    #: FR-6.21 (2026-12-02): M13's words on those questions, under its
+    #: `closing_questions` rubric — what they ask and how. Words, never a number.
+    your_questions_feedback: list[Feedback] = Field(default_factory=list)
     #: §6.4: "I changed the plan here because…" — each re-plan's reason, in
     #: full, now that the session is over and it can no longer be a tell.
     plan_changes: list[str] = Field(default_factory=list)
@@ -734,6 +742,14 @@ def build(
 
     by_turn: dict[str, QuestionReport] = {}
     deliveries: list = []
+    # FR-6.21: the closing's answers, so its evaluation lands under "your
+    # questions" rather than on a question card it does not belong to.
+    in_closing = False
+    closing_turns: set[str] = set()
+    closing_feedback: list[Feedback] = []
+    # FR-6.20: the reply to a steelman goes on its question's card, apart.
+    awaiting_steelman_reply = False
+    steelman_turns: set[str] = set()
     for event in sorted(events, key=lambda e: e.seq):
         p = event.payload
         if event.kind == "delivery.noted":
@@ -741,13 +757,23 @@ def build(
             continue
         if event.kind == "evaluation.completed":
             entry = by_turn.get(str(p.get("turn_id")))
-            if entry is not None and final:
-                entry.feedback.extend(Feedback.model_validate(f) for f in p.get("feedback") or [])
+            said = [Feedback.model_validate(f) for f in p.get("feedback") or []]
+            if entry is not None and final and str(p.get("turn_id")) in steelman_turns:
+                entry.steelman_feedback.extend(said)
+            elif entry is not None and final:
+                entry.feedback.extend(said)
+            elif str(p.get("turn_id")) in closing_turns and final:
+                closing_feedback.extend(Feedback.model_validate(f) for f in p.get("feedback") or [])
             continue
         if event.kind == "question.asked" and p.get("question_source") == "closing":
             # FR-6.21: the closing is not one of our questions. Its answers
             # are the student's own, and are listed on their own below.
             current = None
+            in_closing = True
+            continue
+        if event.kind == "answer.received" and in_closing and current is None:
+            if p.get("turn_id"):
+                closing_turns.add(str(p["turn_id"]))
             continue
         if event.kind == "question.asked" and p.get("retry") and current is not None:
             # §15.4: the same question again, on the same entry — the notes
@@ -798,8 +824,15 @@ def build(
                 )
             )
             current.depth_reached = max(current.depth_reached, int(p.get("probe_depth") or 0))
+            if p.get("deliberately_false"):
+                current.steelman_claim = p.get("text", "")
+                awaiting_steelman_reply = True
         elif event.kind == "answer.received" and current is not None:
             by_turn[str(p.get("turn_id"))] = current
+            if awaiting_steelman_reply and p.get("turn_id"):
+                current.steelman_reply = p.get("text", "")
+                steelman_turns.add(str(p["turn_id"]))
+                awaiting_steelman_reply = False
             retry_turn = state.turn_retry(p.get("turn_id"))
             if current.turn_id is None and not retry_turn and p.get("turn_id"):
                 current.turn_id = str(p["turn_id"])
@@ -1031,8 +1064,8 @@ def build(
         notes.append(mode_note)
     if state.closing_questions:
         notes.append(
-            "Your questions for the interviewer are in these notes but not scored — there is "
-            "no rubric for a question yet, and the real panel is who can answer them."
+            "Your questions for the interviewer were read for what they ask and how they are "
+            "asked — never for the language. Only the real panel can answer them."
         )
     plan_changes = (
         [r.student_sentence for r in state.plan.replans] if state.plan is not None and final else []
@@ -1051,6 +1084,7 @@ def build(
         framing=_framing(state, now),
         questions=questions,
         your_questions=list(state.closing_questions),
+        your_questions_feedback=closing_feedback,
         plan_changes=plan_changes,
         notes=notes,
         summary=_summary(state, questions, deliveries) if final else Summary(),
