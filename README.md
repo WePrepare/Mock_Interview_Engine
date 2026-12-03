@@ -7,7 +7,7 @@
 The student drops in a job description, and the engine plans a sequence of rounds with a time budget. It runs each round with a persona, probes every answer until understanding breaks, then exits gracefully. The engineering is mostly about **timing, memory, and knowing when to stop asking**. The one sentence it has to earn is *"that felt like a real interview."*
 
 ```bash
-git clone https://github.com/MNEMOS-PREP/Mock_Interview_Engine
+git clone https://github.com/WePrepare/Mock_Interview_Engine
 cd Mock_Interview_Engine/Backend
 python -m venv .venv && .venv/Scripts/python -m pip install -e ".[dev]"
 .venv/Scripts/python -m pytest          # no network, no API key

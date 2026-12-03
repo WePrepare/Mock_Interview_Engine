@@ -24,7 +24,7 @@ dependencies = [
     # `ai_core.identity` landed, and M06 is written against it from day one
     # rather than retrofitted (PLATFORM_TODO §1). v0.40.0: the `writing` tier
     # the post-session notes are written on (an older one falls back to Groq).
-    "ai-core @ git+https://github.com/MNEMOS-PREP/Platform_Core@v0.40.0#subdirectory=python",
+    "ai-core @ git+https://github.com/WePrepare/Platform_Core@v0.40.0#subdirectory=python",
 ]
 
 [project.optional-dependencies]

@@ -44,7 +44,7 @@ from backend_M06_Mock_Interview_Engine.report import (  # noqa: E402
     KeyPointCheck,
 )
 
-AGENT = "AI-Interviewer/1.0 (+https://github.com/MNEMOS-PREP)"
+AGENT = "AI-Interviewer/1.0 (+https://github.com/WePrepare)"
 CANDIDATES = [
     ("groq", "openai/gpt-oss-120b"),
     # Responsive on the account (2026-10-24 probe); most other listed NIM
