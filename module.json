@@ -2,7 +2,7 @@
   "module": "M06",
   "name": "Mock Interview Engine",
   "spec": "plan_in_depth/M06_Mock_Interview_Engine.md",
-  "repo": "https://github.com/MNEMOS-PREP/Mock_Interview_Engine",
+  "repo": "https://github.com/WePrepare/Mock_Interview_Engine",
   "owner": "E2",
   "phase": "1-2",
   "ports": {
@@ -10,7 +10,7 @@
     "frontend": 5206
   },
   "core": {
-    "repo": "https://github.com/MNEMOS-PREP/Platform_Core",
+    "repo": "https://github.com/WePrepare/Platform_Core",
     "version": "v0.9.1"
   },
 
@@ -26,7 +26,7 @@
     {
       "module": "M02",
       "name": "JD Parser & Coverage Planner",
-      "repo": "https://github.com/MNEMOS-PREP/jd-parser-coverage",
+      "repo": "https://github.com/WePrepare/jd-parser-coverage",
       "reason": "the coverage plan a session is built on, and the coverage ledger M06 writes asked / answered / skipped to",
       "on_missing": "This session isn't tailored to a job description - the planner is offline, so the rounds are an even split of what the question bank can cover.",
       "base_url": "http://127.0.0.1:8102",
@@ -36,7 +36,7 @@
     {
       "module": "M04",
       "name": "Skill Graph & MNEMOS Memory",
-      "repo": "https://github.com/MNEMOS-PREP/Memory",
+      "repo": "https://github.com/WePrepare/Memory",
       "reason": "the session-pinned profile summary, the posterior that seeds question selection, and consent",
       "on_missing": "I don't have your history this time, so the interview starts from the beginning and won't update your skill graph.",
       "base_url": "http://127.0.0.1:8104",
@@ -46,7 +46,7 @@
     {
       "module": "M05",
       "name": "Question Intelligence",
-      "repo": "https://github.com/MNEMOS-PREP/Question_Intelligence",
+      "repo": "https://github.com/WePrepare/Question_Intelligence",
       "reason": "the next question, its hints and follow-ups, and the in-session ability estimate it owns",
       "on_missing": "Questions come from a short fixed set today, and this session won't be scored.",
       "base_url": "http://127.0.0.1:8105",
@@ -56,7 +56,7 @@
     {
       "module": "M13",
       "name": "Evaluation Engine",
-      "repo": "https://github.com/MNEMOS-PREP/Evaluation_Engine",
+      "repo": "https://github.com/WePrepare/Evaluation_Engine",
       "reason": "scores each answered turn against the rubric M05's selection names - asynchronously, never on the conversation's path",
       "on_missing": "Your answers are saved and will be scored when the evaluator is back. The interview itself is unaffected.",
       "base_url": "http://127.0.0.1:8113",
@@ -66,7 +66,7 @@
     {
       "module": "M01",
       "name": "Resume Ingestion",
-      "repo": "https://github.com/MNEMOS-PREP/resume-ingestion",
+      "repo": "https://github.com/WePrepare/resume-ingestion",
       "reason": "your project claims for the project round; M01 is also the door defend drills come through",
       "on_missing": "There's no project round this time - I can't read your resume right now.",
       "base_url": "http://127.0.0.1:8101",
@@ -76,7 +76,7 @@
     {
       "module": "M22",
       "name": "Follow Your Goal",
-      "repo": "https://github.com/MNEMOS-PREP/Follow_Your_Goal",
+      "repo": "https://github.com/WePrepare/Follow_Your_Goal",
       "reason": "goal interviews: the blueprint of a goal's interview configuration (areas, shares, concepts)",
       "on_missing": "Goal interviews are planned as ordinary mixed interviews until Follow Your Goal is back.",
       "base_url": "http://127.0.0.1:8122",
