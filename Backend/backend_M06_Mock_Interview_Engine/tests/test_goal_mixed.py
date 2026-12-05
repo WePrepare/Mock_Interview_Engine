@@ -74,7 +74,12 @@ def test_a_mixed_interview_asks_the_goals_own_tracks_weighted_and_varied():
 
 def test_a_goal_part_leans_on_the_goals_open_competencies_and_says_why():
     plan = planner.assemble(mixed(goal_mix=BACKEND_MIX[:1], goal_title="Backend Developer"))
-    (part,) = [s for s in plan.segments if s.rubric_round_types == ["backend_verbal"]]
+    # The goal's part; the warm-up is asked under the same track (2026-12-05).
+    (part,) = [
+        s
+        for s in plan.segments
+        if s.rubric_round_types == ["backend_verbal"] and s.kind != "warmup"
+    ]
     assert part.concept_ids == ["concept:api_design", "concept:authentication"]
     assert "Backend Developer" in part.rationale and "30%" in part.rationale
 

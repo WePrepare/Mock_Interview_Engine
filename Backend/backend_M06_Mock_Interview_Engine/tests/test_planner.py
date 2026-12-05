@@ -472,6 +472,51 @@ def test_a_focus_m05_says_nothing_about_keeps_every_track():
     assert part.concepts_only
 
 
+# ── a posting's parts, where the posting's concepts are (2026-12-05) ─────
+
+POSTING_TRACKS = {
+    "ai_apps_verbal": {
+        "round_type": "ai_apps_verbal",
+        "concept_ids": ["concept:retrieval_augmented_generation", "concept:embeddings"],
+    },
+    "dbms_verbal": {
+        "round_type": "dbms_verbal",
+        "concept_ids": ["concept:sql_queries", "concept:joins", "concept:indexing"],
+    },
+    "dsa_verbal": {"round_type": "dsa_verbal", "concept_ids": ["concept:arrays"]},
+}
+
+
+def posting(**overrides) -> InterviewPlan:
+    return planner.assemble(
+        inputs(available_round_types=tuple(POSTING_TRACKS), tracks=POSTING_TRACKS, **overrides)
+    )
+
+
+def test_a_postings_part_is_asked_under_the_tracks_that_hold_its_concepts():
+    """A backend posting's SQL part was planned under every available track
+    and asked under the first alphabetically, ai_apps_verbal: the student
+    heard about RAG bots, never scored (2026-12-05, Deployment_Analysis's
+    journey test). As a focus is (2026-10-22)."""
+    sql = next(s for s in posting().segments if s.title == "SQL")
+    assert sql.concept_ids == ["concept:sql_queries", "concept:joins"]
+    assert sql.rubric_round_types == ["dbms_verbal"]
+
+
+def test_the_warm_up_is_asked_where_the_interview_goes_first():
+    """The same journey opened on classifying support tickets."""
+    warmup = next(s for s in posting().segments if s.kind == "warmup")
+    assert warmup.rubric_round_types == ["dbms_verbal"]
+
+
+def test_a_posting_m05_says_nothing_about_keeps_every_track():
+    """No track contents from M05: every available track, as before."""
+    plan = planner.assemble(inputs(available_round_types=("ai_apps_verbal", "dbms_verbal")))
+    sql = next(s for s in plan.segments if s.title == "SQL")
+    warmup = next(s for s in plan.segments if s.kind == "warmup")
+    assert sql.rubric_round_types == warmup.rubric_round_types == ["ai_apps_verbal", "dbms_verbal"]
+
+
 # ── a mixed interview from the student's courses (2026-10-13) ──────────────
 
 COURSE_TRACKS = {
