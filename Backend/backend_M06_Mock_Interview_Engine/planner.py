@@ -302,6 +302,13 @@ def assemble(inputs: PlanInputs) -> InterviewPlan:
             # is also the part a student is most able to talk about cold.
             middle = [project, *middle]
 
+    # The warm-up is asked under the interview's own first part. Under every
+    # available track it was asked under the first alphabetically, and a
+    # backend posting opened on classifying support tickets (2026-12-05).
+    opening = next(
+        (s.rubric_round_types for s in middle if s.rubric_round_types and not s.dropped_reason),
+        None,
+    )
     warmup = PlannedSegment(
         index=0,
         kind="warmup",
@@ -309,7 +316,9 @@ def assemble(inputs: PlanInputs) -> InterviewPlan:
         persona_id=mode.persona_for("warmup"),
         minutes=warmup_minutes,
         question_budget=1,
-        rubric_round_types=[] if inputs.resume_only else list(inputs.available_round_types),
+        rubric_round_types=(
+            [] if inputs.resume_only else list(opening or inputs.available_round_types)
+        ),
         source="template" if inputs.resume_only else "m05_bank",
         rationale=(
             "Walk me through your resume — the way most resume interviews open."
@@ -563,6 +572,7 @@ def _from_coverage(inputs: PlanInputs, mode: ModeConfig) -> list[PlannedSegment]
         requirement_ids = [str(r) for r in planned.get("requirement_ids") or []]
         modality = str(planned.get("round_type") or "verbal")
         kind = _kind(inputs, requirement_ids)
+        concepts = _concepts(inputs, requirement_ids)
         segments.append(
             PlannedSegment(
                 index=0,
@@ -573,8 +583,17 @@ def _from_coverage(inputs: PlanInputs, mode: ModeConfig) -> list[PlannedSegment]
                 minutes=float(planned.get("minutes") or 0.0),
                 question_budget=int(planned.get("question_count") or 0),
                 requirement_ids=requirement_ids,
-                concept_ids=_concepts(inputs, requirement_ids),
-                rubric_round_types=list(inputs.available_round_types),
+                concept_ids=concepts,
+                # Asked under the tracks that hold the posting's concepts, the
+                # one holding most first (`_bank_request` asks under the first),
+                # as a focus is (2026-10-22). Under every available track, a
+                # backend posting's SQL part was asked under the first
+                # alphabetically, ai_apps_verbal, and heard about RAG bots
+                # (2026-12-05, Deployment_Analysis's journey test).
+                rubric_round_types=(
+                    _tracks_holding(inputs, inputs.available_round_types, tuple(concepts))
+                    or list(inputs.available_round_types)
+                ),
                 rationale=_rationale(inputs, requirement_ids),
                 dropped_reason=_blocked(inputs, modality),
             )
