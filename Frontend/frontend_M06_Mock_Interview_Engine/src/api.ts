@@ -365,6 +365,10 @@ export function useAnswer(id: string) {
         language?: string | null;
         /** How long they spoke, seconds — for pace only (2026-10-22). */
         duration_s?: number | null;
+        /** The wait before the first word, ms — for M17 only; absent when not measured. */
+        silence_ms?: number | null;
+        /** M11's word timings — for M17 only; absent for typed answers. */
+        words?: { word: string; start_ms: number; end_ms: number }[] | null;
       };
       /** `interrupted` when the connection or the mic cut the answer off. */
       completion_reason?: "submit" | "interrupted";
