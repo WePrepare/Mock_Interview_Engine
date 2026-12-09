@@ -183,6 +183,65 @@ function TrackChoice({
   );
 }
 
+/** The topics by name, a row per group — the short form of the cards. The
+ *  picked one says what it covers and how much of it is scored, so nothing
+ *  the cards tell is lost. */
+function TopicNames({
+  groups,
+  track,
+  onPick,
+}: {
+  groups: { group: string; tracks: TrackOption[] }[];
+  track: string | null;
+  onPick: (roundType: string) => void;
+}) {
+  const picked = groups.flatMap((g) => g.tracks).find((t) => t.round_type === track);
+  const scoring = (t: TrackOption) =>
+    !t.scored
+      ? "Not scored: no person has reviewed its questions yet."
+      : t.drafts > 0
+        ? `${t.approved} of ${t.approved + t.drafts} questions reviewed; only those count on your skill graph.`
+        : "";
+  return (
+    <div className="flex flex-col gap-3">
+      {groups.map(({ group, tracks: inGroup }) => (
+        <div key={group} className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:items-baseline">
+          <p className="text-xs font-medium text-ink-faint">{group}</p>
+          <div className="flex flex-wrap gap-1.5">
+            {inGroup.map((t) => {
+              const active = t.round_type === track;
+              return (
+                <button
+                  key={t.round_type}
+                  type="button"
+                  aria-pressed={active}
+                  title={[t.blurb, scoring(t)].filter(Boolean).join(" ")}
+                  onClick={() => onPick(t.round_type)}
+                  className={`rounded-full border px-3 py-1 text-[0.875rem] transition-colors ${
+                    active
+                      ? "border-brand-line bg-brand-soft font-medium text-brand"
+                      : "border-line text-ink-soft hover:border-line-strong hover:text-ink"
+                  }`}
+                >
+                  {t.title}
+                  {!t.scored && <span className="ml-1.5 text-ink-faint">·&nbsp;not scored</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      {picked && (
+        <p className="rounded-lg border border-brand-line bg-brand-soft/50 px-4 py-3 text-sm leading-relaxed text-ink-soft">
+          <span className="font-medium text-ink">{picked.title}</span>
+          {picked.blurb && <> · {picked.blurb}</>}
+          {scoring(picked) && <span className="mt-1 block text-xs text-ink-faint">{scoring(picked)}</span>}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function resumeName(resume: ResumeOption): string {
   return resume.filename ?? `Resume from ${resume.created_at ? relativeDays(resume.created_at) : "earlier"}`;
 }
@@ -255,6 +314,9 @@ export function MockHome() {
   const [track, setTrack] = useState<string | null>(() => params.get("track"));
   const [withResume, setWithResume] = useState(false);
   const [focusOpen, setFocusOpen] = useState(false);
+  // 2026-12-10: the topics as one short list of names; every card with what it
+  // covers is one click away. The page was 4,100 px tall, a thousand of them here.
+  const [allTopics, setAllTopics] = useState(false);
   // What is being set up: an interview here, or a group discussion in the GD arena.
   const [kind, setKind] = useState<"interview" | "gd">("interview");
   const [jdText, setJdText] = useState("");
@@ -495,16 +557,28 @@ export function MockHome() {
                     A few rounds on different topics, different each time.
                   </span>
                 </button>
-                {groups.map(({ group, tracks: inGroup }) => (
-                  <div key={group}>
-                    <p className="text-[11px] font-medium text-ink-soft">{group}</p>
-                    <div className="mt-1.5 grid gap-3 sm:grid-cols-2">
-                      {inGroup.map((t) => (
-                        <TrackChoice key={t.round_type} track={t} active={track === t.round_type} onClick={() => setTrack(t.round_type)} />
-                      ))}
+                {allTopics ? (
+                  groups.map(({ group, tracks: inGroup }) => (
+                    <div key={group}>
+                      <p className="text-[11px] font-medium text-ink-soft">{group}</p>
+                      <div className="mt-1.5 grid gap-3 sm:grid-cols-2">
+                        {inGroup.map((t) => (
+                          <TrackChoice key={t.round_type} track={t} active={track === t.round_type} onClick={() => setTrack(t.round_type)} />
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))
+                ) : (
+                  <TopicNames groups={groups} track={track} onPick={setTrack} />
+                )}
+                <button
+                  type="button"
+                  aria-expanded={allTopics}
+                  onClick={() => setAllTopics((open) => !open)}
+                  className="self-start text-xs font-medium text-brand hover:underline"
+                >
+                  {allTopics ? "Show the topics as a short list" : "Show every topic with what it covers"}
+                </button>
               </div>
             )}
             {tracks.data?.note && <p className="text-[11px] text-ink-soft">{tracks.data.note}</p>}
