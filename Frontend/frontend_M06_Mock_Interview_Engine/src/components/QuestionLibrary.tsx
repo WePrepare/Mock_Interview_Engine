@@ -93,7 +93,7 @@ function Entry({
                       <p className="text-2xs text-ink-soft">The idea to revisit: {attempt.misconception}</p>
                     )}
                     {attempt.answers.map((said, position) => (
-                      <p key={`${position}-${said.slice(0, 12)}`} className="turn-candidate whitespace-pre-wrap">
+                      <p key={`${position}-${said.slice(0, 12)}`} className="turn-candidate font-voice whitespace-pre-wrap">
                         {said}
                       </p>
                     ))}

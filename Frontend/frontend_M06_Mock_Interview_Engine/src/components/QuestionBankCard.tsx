@@ -119,7 +119,7 @@ export function QuestionBankCard({ name, className = "" }: { name?: string; clas
           <DownloadGlyph />
           {state === "busy" ? "Preparing…" : "Download PDF"}
         </button>
-        <span className="font-mono text-[0.6875rem] text-ink-faint">{data.file_name}</span>
+        <span className="text-xs text-ink-faint" title={data.file_name}>To read offline or print</span>
       </div>
       {state === "failed" && (
         <p role="alert" className="mt-2 text-xs text-contested">
