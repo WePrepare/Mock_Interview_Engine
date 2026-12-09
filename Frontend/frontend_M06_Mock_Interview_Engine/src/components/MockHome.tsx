@@ -455,7 +455,7 @@ export function MockHome() {
   return (
     <div className="flex flex-col gap-10">
       <header className="flex flex-col gap-3">
-        <p className="text-[11px] leading-normal tracking-[1.6px] text-brand">YOUR PRACTICE SPACE</p>
+        <p className="text-[11px] leading-normal text-brand">Your practice space</p>
         <h1 className="text-[43px] font-medium leading-[1.15] tracking-[-1.8px] text-ink">A little practice today?</h1>
         <p className="text-[15px] leading-[1.65] text-ink-soft">
           Choose your round and your pace. We&rsquo;ll bring a panel that listens — and a plan that fits.
@@ -730,6 +730,24 @@ export function MockHome() {
               Only add information you&rsquo;re comfortable using in this practice.
             </p>
           </section>
+          {/* Round 3 (2026-12-10): the form ended at step 05 and the Start button was back at the top of the
+              other column. The same choice, summed up, where a student finishes reading. */}
+          {!unfinished && (
+            <section aria-label="Start" className="flex flex-wrap items-center gap-4 border-t border-line pt-6">
+              <p className="min-w-0 flex-1 text-sm text-ink-soft">
+                <span className="font-medium text-ink">{topicTitle}</span> · {minutes} min · {modeLabel}
+              </p>
+              <button
+                type="button"
+                onClick={startPlan}
+                disabled={create.isPending}
+                className="start-plan flex h-12 items-center justify-center gap-3 rounded-lg px-6 text-sm font-semibold disabled:opacity-50"
+              >
+                {create.isPending ? "Building your plan…" : "Start practice interview"}
+                <Fig name="arrow-right-lg" size={17} />
+              </button>
+            </section>
+          )}
           </>)}
         </div>
 
