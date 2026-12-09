@@ -1287,6 +1287,8 @@ class Engine:
             text=text,
             spoken=asr is not None,
             duration_ms=round(asr["duration_s"] * 1000) if asr and asr.get("duration_s") else None,
+            silence_ms=(asr or {}).get("silence_ms"),
+            words=(asr or {}).get("words"),
             question=asked.text,
         )
         try:
@@ -1342,8 +1344,9 @@ class Engine:
             "question_turn_id": str(question_turn_id),
             "completion_reason": "submit",
             "modality": "verbal",
-            # M11's recogniser: how sure, and which words were not.
-            **({"asr": asr} if asr else {}),
+            # M11's recogniser: how sure, and which words were not. The word
+            # timings are M17's, not the record's: up to 5000 of them per answer.
+            **({"asr": {k: v for k, v in asr.items() if k != "words"}} if asr else {}),
         }
 
     def prefill(

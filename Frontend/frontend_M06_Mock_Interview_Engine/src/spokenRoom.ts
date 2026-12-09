@@ -40,6 +40,29 @@ export function nowMs(): number {
   return Math.round(performance.timeOrigin + performance.now());
 }
 
+// ── how the answer was said, for M17 (the communication coach) ────────────
+
+/** M06 refuses more word timings than this on one answer (`AsrNote.words`). */
+export const MAX_WORD_TIMINGS = 5000;
+
+/** The wait before the first word, ms: from when the interviewer stopped
+ *  speaking (or the room began listening) to the student's first sound. Zero
+ *  is a real measurement; `undefined` is "not measured" — M17 never reads a
+ *  missing value as zero. */
+export function waitBeforeFirstWord(listenFrom: number | null, firstWordAt: number): number | undefined {
+  if (listenFrom === null) return undefined;
+  return Math.max(0, Math.round(firstWordAt - listenFrom));
+}
+
+/** M11's word timings, as M06 passes them to M17: the word and where it fell.
+ *  Absent when there are none (or too many to send). */
+export function wordTimings(
+  words: readonly { word: string; start_ms: number; end_ms: number }[] | undefined,
+): { word: string; start_ms: number; end_ms: number }[] | undefined {
+  if (!words || words.length === 0 || words.length > MAX_WORD_TIMINGS) return undefined;
+  return words.map((w) => ({ word: w.word, start_ms: w.start_ms, end_ms: w.end_ms }));
+}
+
 // ── when the interviewer answers ──────────────────────────────────────────
 
 /** FR-11.10: the earliest the interviewer's first sound may come after the

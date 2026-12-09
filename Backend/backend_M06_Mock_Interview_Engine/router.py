@@ -184,6 +184,14 @@ class DrillCreated(BaseModel):
     url: str
 
 
+class AsrWord(BaseModel):
+    """One word M11 heard, with when (M11's `ASRResult.words`)."""
+
+    word: str = Field(max_length=80)
+    start_ms: int = Field(ge=0, le=7_200_000)
+    end_ms: int = Field(ge=0, le=7_200_000)
+
+
 class AsrNote(BaseModel):
     """A spoken answer, as M11's recogniser heard it (FR-11.15, FR-11.16)."""
 
@@ -199,6 +207,13 @@ class AsrNote(BaseModel):
     #: How long they spoke, seconds (2026-10-22) — for pace only
     #: (`delivery.py`); absent when the room cannot say.
     duration_s: float | None = Field(default=None, ge=0.0, le=900.0)
+    #: The wait before the first word, ms: the question's end (or when the
+    #: room began listening) to the student's first word. Passed to M17 only;
+    #: absent when the room cannot say — never read as zero.
+    silence_ms: int | None = Field(default=None, ge=0, le=1_800_000)
+    #: M11's word timings, passed to M17 so it can mark long pauses. Absent
+    #: for typed answers and when the recogniser gave none.
+    words: list[AsrWord] | None = Field(default=None, max_length=5000)
 
 
 class AnswerIn(BaseModel):

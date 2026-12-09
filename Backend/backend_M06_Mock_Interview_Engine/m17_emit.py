@@ -41,22 +41,31 @@ def payload(
     spoken: bool,
     duration_ms: int | None = None,
     silence_ms: int | None = None,
+    words: list[dict] | None = None,
     cut_off: bool = False,
     question: str | None = None,
 ) -> dict:
     """M17's `POST /v1/coach/turns` body (its TurnIn)."""
-    return {
+    body = {
         "source_module": "M06",
         "turn_id": turn_id,
         "candidate_id": candidate_id,
         "text": text,
         "modality": "spoken" if spoken else "typed",
         "duration_ms": duration_ms,
-        "silence_ms": silence_ms,
         "cut_off": cut_off,
         "question": question,
         "recogniser": "m11" if spoken else None,
     }
+    # Left out when not measured: M17 reads a missing value as "not measured",
+    # never as zero. A typed answer has neither.
+    if silence_ms is not None:
+        body["silence_ms"] = silence_ms
+    if words:
+        body["words"] = [
+            {"word": w["word"], "start_ms": w["start_ms"], "end_ms": w["end_ms"]} for w in words
+        ]
+    return body
 
 
 def send_turn(**fields) -> None:  # noqa: ANN003 - the keywords of `payload`
