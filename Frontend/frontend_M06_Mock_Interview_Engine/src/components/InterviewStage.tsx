@@ -2786,7 +2786,7 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
                       freeMic
                         ? `The mic stays open: start speaking any time, even over the interviewer.${
                             serverAsr
-                              ? ` When you finish, what you said is written down by the voice service's recogniser and sent as your answer; ${
+                              ? ` When you finish, the recording is sent to Groq, a speech-recognition service, to be written down, and the words are sent as your answer; ${
                                   keep ? "the audio is kept for your notes." : "the audio is not kept."
                                 }`
                               : " Your words go in the box; press Answer when you are done."
