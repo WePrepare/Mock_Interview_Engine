@@ -31,6 +31,7 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlmodel import Session, select
 
 from . import degrade, memory, notes_writer, outbox, planner, presence, qbank, store
+from . import erase as erase_module
 from . import items as items_module
 from . import report as report_module
 from .access import enforce_access, require_candidate
@@ -778,6 +779,19 @@ def remove_from_library(
     if not memory.remove(db, _signed_in(principal), entry_id):
         raise HTTPException(status_code=404, detail="No such question in your library.")
     return Response(status_code=204)
+
+
+@router.delete("/interviews/candidate/{candidate_id}", tags=["rights"])
+def erase_candidate(
+    candidate_id: uuid.UUID,
+    principal: Principal | None = Depends(enforce_access),
+    db: Session = Depends(get_session),
+) -> dict:
+    """Settings' "Delete everything", M06's part: every interview, answer, note and library
+    entry held on this student, and their question-bank file. The student or an admin only."""
+    require_candidate(principal, candidate_id)
+    removed = erase_module.erase(db, candidate_id)
+    return {"module": "M06", "candidate_id": str(candidate_id), "deleted": removed}
 
 
 # ── 2026-11-18: the question bank a student has discovered (`qbank/`) ─────────

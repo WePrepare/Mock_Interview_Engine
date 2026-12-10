@@ -36,6 +36,7 @@ SERVICE_ONLY: dict[tuple[str, str], str] = {
     ("POST", "/v1/interviews/{}/outbox/drain"): "operations: deliver now",
     ("POST", "/v1/interviews/{}/outbox/requeue"): "operations: stuck rows back, after a fix",
     ("GET", "/v1/interviews/phrases"): "M11's warm_phrases.ts: stock phrases made ahead",
+    ("DELETE", "/v1/interviews/candidate/{}"): "Platform_Shell's Settings: Delete everything",
 }
 
 #: `@ai/core`'s client spells DELETE `del`, and fetches a file with `getBlob`
