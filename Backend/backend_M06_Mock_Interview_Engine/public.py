@@ -63,6 +63,9 @@ _KEEP: dict[str, tuple[str, ...]] = {
     # §6.9's checkpoints; the pace line itself is heard with the next question.
     "time.warning": ("at",),
     "upstream.degraded": ("module", "sentence"),
+    # The canvas the student draws on. Never the problem's rubric or follow-ups.
+    "design.opened": ("segment_index", "canvas_session_id", "embed_url", "title"),
+    "design.scored": ("segment_index",),
 }
 
 

@@ -142,6 +142,11 @@ class SessionState(BaseModel):
     #: last one ("replaced" or "left"), cleared when it is asked.
     skips_at: dict[int, int] = Field(default_factory=dict)
     pending_skip: str | None = None
+    #: The design rounds opened on M08's canvas, by segment index (a string,
+    #: so the checkpoint round-trips): `canvas_session_id`, `embed_url`,
+    #: `problem_id`, `title`, the latest `diagram` as text, and `result` once
+    #: the canvas's rubric has checked it.
+    designs: dict[str, dict] = Field(default_factory=dict)
     #: The index the NEXT turn will take.
     next_turn_index: int = 0
     transcript: list[TurnView] = Field(default_factory=list)
@@ -428,6 +433,25 @@ def _answer_received(s: SessionState, p: dict, at: datetime) -> None:
     s.open_turn_id = None
     _clear_idle(s)
     s.next_turn_index = max(s.next_turn_index, int(p["turn_index"]) + 1)
+    if p.get("design_text") is not None and asked is not None:
+        design = s.designs.get(str(asked.segment_index))
+        if design is not None:
+            design["diagram"] = str(p["design_text"])
+
+
+def _design_opened(s: SessionState, p: dict, _at: datetime) -> None:
+    _require_open(s, "design.opened")
+    s.designs[str(int(p["segment_index"]))] = {
+        k: p[k] for k in ("canvas_session_id", "embed_url", "problem_id", "title")
+    }
+
+
+def _design_scored(s: SessionState, p: dict, _at: datetime) -> None:
+    # Not `_require_open`: the check runs after the part, often after the end.
+    design = s.designs.get(str(int(p["segment_index"])))
+    if design is not None:
+        design["result"] = p["result"]
+        design["diagram"] = str(p.get("diagram") or design.get("diagram") or "")
 
 
 def _clear_idle(s: SessionState) -> None:
@@ -842,6 +866,8 @@ _REDUCERS = {
     "evaluation.queued": _evaluation,
     "evaluation.completed": _evaluated,
     "summary.written": _summary_written,
+    "design.opened": _design_opened,
+    "design.scored": _design_scored,
 }
 
 EVENT_KINDS = frozenset({"session.created", *_REDUCERS})

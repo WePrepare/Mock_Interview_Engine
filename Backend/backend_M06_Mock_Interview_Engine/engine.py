@@ -37,6 +37,7 @@ from . import (
     decompose,
     degrade,
     delivery,
+    design_round,
     difficulty,
     m17_emit,
     memory,
@@ -271,6 +272,10 @@ class Thought:
     new question, chosen only once the answer is in."""
 
     parts: tuple[dict[str, str], ...] = ()
+
+
+def groups_of(body: dict) -> list:
+    return list(body.get("groups") or [])
 
 
 def _restates_a_steelman(state: SessionState, move) -> bool:
@@ -796,7 +801,8 @@ class Engine:
         # interview that probes every round type and splits the time among
         # them asks DSA (2026-10-07). No track is a mixed interview.
         resume_only = state.track == planner.RESUME_TRACK
-        candidates = (state.track,) if state.track else scoreable
+        design_only = state.track == design_round.TRACK
+        candidates = (state.track,) if state.track and not design_only else scoreable
         # A resume interview's questions are M01's and a revisit's are the
         # student's own choices: neither asks M05 what it can serve.
         if blueprint:
@@ -829,6 +835,7 @@ class Engine:
                     self.db, row.candidate_id, exclude=row.id
                 ),
                 resume_only=resume_only,
+                design_available=self.upstreams.design_ready(),
                 revisit=tuple(r.get("item") or {} for r in state.revisit),
                 blueprint=blueprint,
                 goal_mix=goal_mix,
@@ -1066,6 +1073,26 @@ class Engine:
                     "scored": round_type in scoreable and approved > 0,
                 }
             )
+        # The system design interview: M08's problems on its canvas, so it is
+        # offered whenever the canvas can be reached.
+        if up.design_ready():
+            tracks.append(
+                {
+                    "round_type": design_round.TRACK,
+                    "title": "Design on a canvas",
+                    "group": "System design",
+                    "blurb": (
+                        "The panel gives you a system to design. Draw it on the canvas, talk it "
+                        "through, and take follow-ups on what you drew. 20 minutes or more."
+                    ),
+                    "kind": "technical",
+                    "approved": 0,
+                    "drafts": 0,
+                    "scored": False,
+                }
+            )
+            if "System design" not in groups_of(body):
+                body = {**body, "groups": [*groups_of(body), "System design"]}
         # 2026-10-22: the resume interview — the student's own resume, every
         # line with questions behind it. Not one of M05's round types: its
         # questions are M01's, so it is offered whenever M01 can be read.
@@ -1254,7 +1281,14 @@ class Engine:
             if already.text != text:
                 raise AnswerRejected("That question has already been answered.")
             return self.continue_session(session_id)
-        payload = self._answer_payload(row, answer_index, question_turn_id, text, asr)
+        payload = self._answer_payload(
+            row, answer_index, question_turn_id, text, asr, modality=asked.modality
+        )
+        if asked.question_source == design_round.SOURCE:
+            diagram = self._design_text(state, asked.segment_index)
+            if diagram is not None:
+                # Its own field: the answer's own cap would cut a drawing.
+                payload["design_text"] = diagram
         if completion_reason:
             payload["completion_reason"] = completion_reason
         # M11's FR-11.6: the thinking done while the student paused is used
@@ -1334,6 +1368,8 @@ class Engine:
         question_turn_id: uuid.UUID,
         text: str,
         asr: dict | None,
+        *,
+        modality: str = "verbal",
     ) -> dict:
         """What `answer.received` records — one shape for the answer and for
         the prefill that thinks ahead of it, so their requests can match."""
@@ -1343,7 +1379,7 @@ class Engine:
             "text": text,
             "question_turn_id": str(question_turn_id),
             "completion_reason": "submit",
-            "modality": "verbal",
+            "modality": modality,
             # M11's recogniser: how sure, and which words were not. The word
             # timings are M17's, not the record's: up to 5000 of them per answer.
             **({"asr": {k: v for k, v in asr.items() if k != "words"}} if asr else {}),
@@ -1375,6 +1411,8 @@ class Engine:
             or state.open_turn_id != question_turn_id
             or asked is None
             or state.retry_offer is not None
+            # The drawing is read when the answer is sent, not before.
+            or asked.question_source == design_round.SOURCE
         ):
             return None
         now = self.clock()
@@ -1775,7 +1813,7 @@ class Engine:
                 "concept_id": asked.concept_id if asked else "",
                 "probe_depth": asked.probe_depth if asked else 0,
                 "probe_move": "hint",
-                "modality": "verbal",
+                "modality": asked.modality if asked else "verbal",
                 "new_question": False,
                 "item": item,
                 "utterance_source": "template",
@@ -1891,6 +1929,7 @@ class Engine:
                 turn_index=turn.turn_index if turn is not None else 0,
                 payload={"turn_id": str(turn_id), **outcome},
             )
+        self._check_designs(row)
         return drained
 
     def _record_decision(
@@ -2069,7 +2108,9 @@ class Engine:
                 # an answer (Trap 10).
                 "deliberately_false": bool(move and move.kind == "steelman")
                 or _restates_a_steelman(state, move),
-                "modality": "verbal",
+                "modality": (
+                    "design" if item.source == design_round.SOURCE else "verbal"
+                ),
                 "new_question": result.new_question,
                 "item": to_dict(item),
                 "utterance_source": utterance.source,
@@ -2221,7 +2262,12 @@ class Engine:
             raise InvalidTransition("This part is for your questions — there's nothing to skip.")
         follow_up = state.ladder is not None and state.ladder.depth > 0
         number = state.questions_asked
-        replaced = not follow_up and state.skips_at.get(number, 0) == 0
+        replaced = (
+            not follow_up
+            and state.skips_at.get(number, 0) == 0
+            # A design part has one problem: skipping it leaves the part.
+            and asked.question_source != design_round.SOURCE
+        )
         store.record(
             self.db,
             row,
@@ -2748,6 +2794,8 @@ class Engine:
         remaining = pacing.remaining_segments(state)
         future = [s for s in remaining if s.index != segment.index]
         owed_now = max(segment.question_budget - state.questions_in_segment(segment.index), 0)
+        if segment.source == design_round.SOURCE:
+            owed_now = 0  # its follow-ups stop on its own clock
         available = (
             reading.time_for_questions_s - owed_now * planner.MINUTES_PER_VERBAL_QUESTION * 60
         )
@@ -2757,10 +2805,17 @@ class Engine:
         trimmed: dict[int, int] = {}
         for candidate in sorted(future, key=lambda s: -priority.get(s.index, 0.0)):
             cost = candidate.question_budget * per_question_s
+            if candidate.source == design_round.SOURCE:
+                cost = design_round.MIN_MINUTES * 60
             if cost <= available:
                 kept.append(candidate)
                 available -= cost
-            elif not kept and not owed_now and available >= MIN_SECONDS_FOR_A_QUESTION:
+            elif (
+                not kept
+                and not owed_now
+                and candidate.source != design_round.SOURCE
+                and available >= MIN_SECONDS_FOR_A_QUESTION
+            ):
                 # Nothing fits whole: the most important round is trimmed to
                 # what does, rather than every round dropped and the student
                 # sent straight to the closing — found by the day-10 tests.
@@ -2900,6 +2955,101 @@ class Engine:
                 return Selected(item, {"reason": "m01_claim"})
         return Selected(None, empty_reason="claims_exhausted")
 
+    def _select_a_design(
+        self, row: InterviewSession, state: SessionState, segment: PlannedSegment
+    ) -> Selected:
+        """The design round's one problem, on a canvas of its own.
+
+        M08 being down ends this PART, never the interview: the empty reason
+        moves on to the next one, as a thin bank does."""
+        if state.questions_in_segment(segment.index):
+            return Selected(None, empty_reason="design_done")
+        up = self.upstreams
+        missing = {"M08": up.on_missing("M08")}
+        if not up.design_ready():
+            return Selected(None, degraded=missing, empty_reason="canvas_unavailable")
+        opened = state.designs.get(str(segment.index))
+        try:
+            if opened is None:
+                chosen = design_round.choose_problem(
+                    up.m08.problems(),
+                    mode=state.mode,
+                    concepts=segment.concept_ids,
+                    done=store.designs_met(self.db, row.candidate_id),
+                    seed=str(row.id),
+                )
+                if chosen is None:
+                    return Selected(None, degraded=missing, empty_reason="canvas_unavailable")
+                problem_id = str(chosen["id"])
+            else:
+                problem_id = opened["problem_id"]
+            problem = {**up.m08.problem(problem_id), "id": problem_id}
+            item = design_round.build_item(problem, minutes=segment.minutes)
+            if opened is None:
+                canvas = up.m08.create_session(problem_id, row.candidate_id)
+                store.record(
+                    self.db,
+                    row,
+                    "design.opened",
+                    step=f"design:{segment.index}",
+                    payload={
+                        "segment_index": segment.index,
+                        "canvas_session_id": canvas["session_id"],
+                        "embed_url": canvas["embed_url"],
+                        "problem_id": problem_id,
+                        "title": item.label,
+                    },
+                )
+        except (UpstreamUnavailable, KeyError, TypeError, ValueError) as exc:
+            log.warning("M06: no design round for %s: %s", row.id, exc)
+            return Selected(None, degraded=missing, empty_reason="canvas_unavailable")
+        return Selected(item, {"reason": "m08_design"})
+
+    def _design_text(self, state: SessionState, segment_index: int) -> str | None:
+        """What is on the canvas now, or None when it cannot be read."""
+        design = state.designs.get(str(segment_index))
+        if design is None or not self.upstreams.design_ready():
+            return None
+        try:
+            return self.upstreams.m08.design_text(design["canvas_session_id"])
+        except UpstreamUnavailable as exc:
+            log.info("M06: canvas for %s not read: %s", state.session_id, exc)
+            return None
+
+    def _check_designs(self, row: InterviewSession) -> None:
+        """Have M08's rubric check each design round that is over, once. A
+        canvas that is down is asked again by the next delivery or sweep."""
+        if not self.upstreams.design_ready():
+            return
+        state = self.state(row.id)
+        for key, design in state.designs.items():
+            index = int(key)
+            over = state.is_final or state.current_segment != index
+            if not over or "result" in design:
+                continue
+            said = "\n\n".join(
+                t.text
+                for t in state.transcript
+                if t.role == "candidate" and t.segment_index == index
+            )[-design_round.TRANSCRIPT_CHARS :]
+            try:
+                diagram = self.upstreams.m08.design_text(design["canvas_session_id"])
+                score = self.upstreams.m08.score(design["canvas_session_id"], said)
+            except UpstreamUnavailable as exc:
+                log.info("M06: design for %s not checked yet: %s", row.id, exc)
+                continue
+            store.record(
+                self.db,
+                row,
+                "design.scored",
+                step=f"design-scored:{index}",
+                payload={
+                    "segment_index": index,
+                    "result": design_round.results(score or {}),
+                    "diagram": diagram,
+                },
+            )
+
     def _select_a_revisit(self, state: SessionState) -> Selected:
         """The next question the student chose to practise again, as it was
         stored — asked afresh, and followed up on the new answer (2026-10-22).
@@ -2970,6 +3120,8 @@ class Engine:
             return self._select_a_claim(state)
         if segment is not None and segment.source == "revisit":
             return self._select_a_revisit(state)
+        if segment is not None and segment.source == design_round.SOURCE:
+            return self._select_a_design(row, state, segment)
         if segment is not None and segment.kind == "warmup" and state.track == planner.RESUME_TRACK:
             # A resume interview opens the way they do: on the resume.
             return Selected(RESUME_OPENER, {"reason": "resume_opener"})
@@ -3134,7 +3286,12 @@ class Engine:
             following = [s for s in planner.live_segments(state.plan) if s.index > segment.index]
             ahead += following[:1]
         for part in ahead:
-            if part is None or part.kind in ("closing", "project") or not part.persona_id:
+            if (
+                part is None
+                or part.kind in ("closing", "project")
+                or part.source == design_round.SOURCE
+                or not part.persona_id
+            ):
                 continue
             asker = persona(part.persona_id)
             lead = asker.said().next_question_lead

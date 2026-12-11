@@ -334,6 +334,11 @@ def scoreable(state: SessionState, turn, item: Item | None) -> str | None:
         # and never an answer's (`_scored_as`). Before anything below can
         # refuse it for having no bank item.
         return None
+    if turn.question_source == "m08_canvas":
+        return (
+            "A system design is checked against the canvas's rubric, "
+            "not scored on your skill graph."
+        )
     if getattr(turn, "retry", False):
         return "A retry — the first attempt is the one that counts."
     # A reply to a deliberately false claim (FR-6.20) falls through: scored

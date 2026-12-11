@@ -36,14 +36,15 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import panel
-from .contracts import InterviewPlan, Mode, PlannedSegment, SegmentKind
+from . import design_round, panel
+from .contracts import InterviewPlan, Modality, Mode, PlannedSegment, SegmentKind
 from .modes import ModeConfig, mode_config
 
-#: What M06 can actually run today. `coding` needs M07 inside the room and
-#: `design` needs M08's canvas; neither runs here yet, so a round priced for one
-#: is dropped rather than quietly served as conversation — a student told "talk
-#: me through your solution" has not had a coding round.
+#: What M06 can run with nothing else. `coding` needs M07 inside the room, which
+#: it does not have yet; `design` runs on M08's canvas when M08 is up
+#: (`PlanInputs.design_available`). A round that cannot run is dropped rather
+#: than quietly served as conversation — a student told "talk me through your
+#: solution" has not had a coding round.
 SERVABLE_MODALITIES = frozenset({"verbal"})
 
 #: Why a modality is not servable, in the student's words. Keyed by M02's
@@ -55,7 +56,10 @@ MODALITY_BLOCKED = {
         "The coding part isn't run inside a mock interview yet, so it is left out here. "
         "Practise it in Live coding, where your code is run and judged."
     ),
-    "design": "The system-design round isn't built yet, so this part is left out.",
+    "design": (
+        "The system design part needs the design canvas, which isn't reachable right now, "
+        "so it is left out."
+    ),
 }
 
 #: The closing is reserved: never dropped by a re-plan or by the clock
@@ -146,6 +150,8 @@ class PlanInputs:
     #: interview, every line with questions behind it, not a project part
     #: inside another track (`RESUME_TRACK`).
     resume_only: bool = False
+    #: M08's canvas is up, so a design round can run.
+    design_available: bool = False
     #: 2026-10-22: questions from the student's library to practise again,
     #: as stored (`memory.SavedQuestion.item`), in the order they chose.
     revisit: tuple[dict[str, Any], ...] = ()
@@ -249,6 +255,8 @@ FOCUS_UNSERVED = (
 
 def _blocked(inputs: PlanInputs, modality: str) -> str | None:
     """Why this round cannot run, or None. The sentence a student reads."""
+    if modality == "design" and inputs.design_available:
+        return None  # M08's problems, not M05's bank
     if modality not in SERVABLE_MODALITIES:
         return MODALITY_BLOCKED.get(
             modality, f"The {modality} round isn't built yet, so this part is left out."
@@ -284,6 +292,9 @@ def assemble(inputs: PlanInputs) -> InterviewPlan:
         warmup_minutes = 0.0
     elif inputs.blueprint:
         middle = _from_blueprint(inputs, mode)
+        claims = []
+    elif inputs.track == design_round.TRACK:
+        middle = [_design_segment(inputs, mode, warmup_minutes, closing_minutes)]
         claims = []
     elif inputs.resume_only:
         claims = defendable(inputs.claims, bands=ALL_BANDS)
@@ -431,6 +442,45 @@ GOAL_UNSERVED = (
     "The question bank has nothing it can ask you in this part yet, so it is left out. "
     "Your goal page shows which topics are still thin."
 )
+
+
+#: A design part there is no time for.
+DESIGN_TOO_SHORT = (
+    "A system design takes at least ten minutes to draw and talk through, and this interview "
+    "has less than that for it. Pick a longer interview."
+)
+
+
+def _design_minutes(minutes: float) -> float:
+    return round(min(minutes, design_round.MAX_MINUTES), 1)
+
+
+def _design_segment(
+    inputs: PlanInputs, mode: ModeConfig, warmup: float, closing: float
+) -> PlannedSegment:
+    """The system design interview the student picked: one problem, drawn on
+    M08's canvas and followed up."""
+    usable = round(max(inputs.requested_minutes - warmup - closing, 0.0), 1)
+    reason = None
+    if usable < design_round.MIN_MINUTES:
+        reason = DESIGN_TOO_SHORT
+    elif not inputs.design_available:
+        reason = MODALITY_BLOCKED["design"]
+    return PlannedSegment(
+        index=0,
+        kind="technical",
+        title="System design",
+        persona_id=mode.persona_for("technical"),
+        minutes=_design_minutes(usable),
+        question_budget=1,
+        modality=Modality.design,
+        source="m08_canvas",
+        rationale=(
+            "One system to design on the canvas, then follow-ups on what you drew. Checked "
+            "against the canvas's rubric in your notes; not scored on your skill graph."
+        ),
+        dropped_reason=reason,
+    )
 
 
 def _from_blueprint(inputs: PlanInputs, mode: ModeConfig) -> list[PlannedSegment]:
@@ -598,6 +648,16 @@ def _from_coverage(inputs: PlanInputs, mode: ModeConfig) -> list[PlannedSegment]
                 dropped_reason=_blocked(inputs, modality),
             )
         )
+        if modality == "design" and inputs.design_available:
+            # One problem on the canvas, however many M02 priced questions.
+            segment = segments[-1]
+            segment.modality = Modality.design
+            segment.source = "m08_canvas"
+            segment.question_budget = 1
+            if segment.minutes < design_round.MIN_MINUTES:
+                segment.dropped_reason = DESIGN_TOO_SHORT
+            else:
+                segment.minutes = _design_minutes(segment.minutes)
     return segments
 
 

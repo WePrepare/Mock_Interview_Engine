@@ -141,6 +141,22 @@ class Questions(Protocol):
         """`POST /v1/questions/{id}/flag` — the ⚑ button."""
 
 
+class Canvas(Protocol):
+    """M08, the System Design Canvas, as an interviewer drives it."""
+
+    def problems(self) -> list[dict[str, Any]]: ...
+    def problem(self, problem_id: str) -> dict[str, Any]:
+        """The interviewer's view: reference, rubric, follow-ups. Never sent on."""
+        ...
+
+    def create_session(self, problem_id: str, candidate_id: UUID) -> dict[str, Any]:
+        """`{session_id, embed_url}` for a canvas in interview mode."""
+        ...
+
+    def design_text(self, session_id: str) -> str: ...
+    def score(self, session_id: str, transcript: str) -> dict[str, Any]: ...
+
+
 class Evaluator(Protocol):
     """M13 — Evaluation Engine."""
 

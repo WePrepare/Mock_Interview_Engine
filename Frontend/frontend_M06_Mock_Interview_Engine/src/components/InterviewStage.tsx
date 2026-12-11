@@ -131,6 +131,7 @@ import {
 import { useInterviewStream } from "../stream";
 import type { HintOffer, PersonaCard, Session, TurnPart, TurnView } from "../types";
 import { Face } from "../ui/Face";
+import { DesignPanel, type DesignCanvasHandle } from "./DesignPanel";
 import { warmThought, warmUpcoming } from "../warm";
 
 type Voice = InterviewerVoice;
@@ -1452,6 +1453,10 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
 
   const [draft, setDraft] = useState("");
   const [codeMode, setCodeMode] = useState(false);
+  // The design round: the canvas, and when it last saved (drawing is not silence).
+  const canvas = useRef<DesignCanvasHandle>(null);
+  const [drawnAt, setDrawnAt] = useState(0);
+  const flushing = useRef(false);
   // What was dictated into the box. Its filler count moved to the server
   // (2026-10-22, `delivery.py`), which says one thresholded thing instead of
   // counting every "like"; the words are still tracked as the box fills.
@@ -1767,7 +1772,9 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
       return;
     }
     const full = draftNow.current.trim() ? `${draftNow.current.trimEnd()} ${turn.text}` : turn.text;
-    const open = data?.status === "live" && Boolean(data.open_turn_id) && !waiting && !codeMode;
+    // While designing, spoken words go in the box: a pause is drawing, not the end.
+    const open =
+      data?.status === "live" && Boolean(data.open_turn_id) && !waiting && !codeMode && !data.design;
     // How sure the recogniser was, and of which words (FR-11.15/11.16):
     // M06 asks again rather than judging words nobody could make out. And,
     // when the answer is this one spoken turn, how long it took to say —
@@ -1814,7 +1821,7 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
     // FR-11.6: at a pause, what has been said so far — M06 thinks ahead with
     // it, and uses that only if the answer is these exact words.
     onPrefill: (ahead) => {
-      if (!data || data.status !== "live" || !data.open_turn_id || waiting || codeMode) return;
+      if (!data || data.status !== "live" || !data.open_turn_id || waiting || codeMode || data.design) return;
       if (isEcho(ahead.text, lastAsked()?.text ?? "")) return;
       const full = draftNow.current.trim() ? `${draftNow.current.trimEnd()} ${ahead.text}` : ahead.text;
       prefillAnswer.mutate(
@@ -2160,7 +2167,8 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
     };
     const timer = window.setTimeout(
       () => idle.mutate(body, { onError: () => undefined }),
-      data.interviewer.idle_after_s * 1000,
+      // Thinking over a diagram takes longer than starting an answer.
+      data.interviewer.idle_after_s * 1000 * (data.design ? 4 : 1),
     );
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2171,6 +2179,7 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
     data?.status,
     connected,
     draft,
+    drawnAt,
     studentBusy,
     interviewerTalking,
   ]);
@@ -2252,6 +2261,7 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
   ) {
     const typed = (spoken ?? draft).trim();
     if (!typed || !data?.open_turn_id || (spoken === undefined && listening.writing)) return;
+    if (flushing.current) return;
     // Sent as the microphone left it: M06 asks them to finish it rather
     // than judging half an answer. Anything added since, and it is theirs.
     const cut = cutDraft.current !== null && cutDraft.current === typed;
@@ -2267,9 +2277,10 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
     setSpoken("");
     setPreview("");
     const boxHad = draft;
-    answer.mutate(
+    const questionTurn = data.open_turn_id;
+    const send = () => answer.mutate(
       {
-        question_turn_id: data.open_turn_id,
+        question_turn_id: questionTurn,
         text,
         ...(asr ? { asr } : {}),
         ...(cut ? { completion_reason: "interrupted" as const } : {}),
@@ -2300,6 +2311,16 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
         },
       },
     );
+    if (!data.design || !canvas.current) {
+      send();
+      return;
+    }
+    // The interviewer reads the drawing from the canvas, so it saves first.
+    flushing.current = true;
+    void canvas.current.flush().then(() => {
+      flushing.current = false;
+      send();
+    });
   }
   /** EC-11.15: the network is back — what could not go, goes. */
   function sendUnsent() {
@@ -2432,7 +2453,11 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
           </div>
   );
   return (
-    <div className={`mx-auto ${tiled ? "max-w-6xl" : "max-w-(--container-conversation)"}`}>
+    <div
+      className={`mx-auto ${
+        data.design ? "max-w-[100rem]" : tiled ? "max-w-6xl" : "max-w-(--container-conversation)"
+      }`}
+    >
       {data.status === "planned" ? (
         <section className="mx-auto max-w-xl py-10 text-center">
           {panel.length > 1 ? (
@@ -2517,6 +2542,17 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
             tiled={tiled}
           />
           <Stepper session={data} />
+          {data.design && (data.status === "live" || data.status === "paused") && (
+            <DesignPanel
+              ref={canvas}
+              design={data.design}
+              question={currentQuestion}
+              canSend={canAnswer}
+              paused={data.status === "paused"}
+              onSend={() => submit(draft.trim() || "Here is my design on the canvas.")}
+              onDrawn={() => setDrawnAt(Date.now())}
+            />
+          )}
           <div className={tiled ? "lg:mt-4 lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start lg:gap-6" : ""}>
           <div className="min-w-0">
           {tiled && (

@@ -59,6 +59,7 @@ class JSONClient:
         accept: tuple[int, ...] = (),
         service: bool = False,
         timeout_s: float | None = None,
+        text: bool = False,
     ) -> Response:
         url = f"{self.base_url.rstrip('/')}{path}"
         if query:
@@ -77,7 +78,10 @@ class JSONClient:
         req = urllib.request.Request(url, data=data, headers=sent, method=method)
         try:
             with urllib.request.urlopen(req, timeout=timeout_s or self.timeout_s) as resp:
-                return Response(resp.status, _decode(self.module, resp.read()))
+                raw = resp.read()
+                if text:
+                    return Response(resp.status, raw.decode("utf-8", errors="replace"))
+                return Response(resp.status, _decode(self.module, raw))
         except urllib.error.HTTPError as exc:
             payload = _decode(self.module, exc.read(), strict=False)
             if exc.code in accept:

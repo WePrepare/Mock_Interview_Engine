@@ -24,6 +24,8 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid5
 
+from .base import UpstreamUnavailable
+
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
 
@@ -414,7 +416,6 @@ class FixtureEvaluator:
         self.on_request: Callable[[dict[str, Any]], None] | None = None
 
     def evaluate(self, request: dict[str, Any]) -> dict[str, Any]:
-        from .base import UpstreamUnavailable
 
         if self.fail:
             # An outage, or (with `fail_status`) an upstream that answered
@@ -559,3 +560,84 @@ class FixtureGoals:
     def context(self, candidate_id: UUID) -> dict[str, Any] | None:
         return self.contexts.get(str(candidate_id))
 
+
+
+class FixtureCanvas:
+    """M08 in-process: two small problems, and canvases a test can draw on."""
+
+    def __init__(self, *, down: bool = False):
+        self.down = down
+        self.sessions: dict[str, str] = {}
+        #: session id -> the drawing as text.
+        self.drawn: dict[str, str] = {}
+        self.scored: list[tuple[str, str]] = []
+
+    def _check(self) -> None:
+        if self.down:
+            raise UpstreamUnavailable("M08", "the canvas is down")
+
+    def problems(self) -> list[dict[str, Any]]:
+        self._check()
+        return [
+            {"id": pid, "title": p["title"], "difficulty": p["difficulty"], "concepts": ["caching"]}
+            for pid, p in _CANVAS_PROBLEMS.items()
+        ]
+
+    def problem(self, problem_id: str) -> dict[str, Any]:
+        self._check()
+        return _CANVAS_PROBLEMS[problem_id]
+
+    def create_session(self, problem_id: str, candidate_id: UUID) -> dict[str, Any]:
+        self._check()
+        sid = f"canvas-{len(self.sessions) + 1}"
+        self.sessions[sid] = problem_id
+        return {"session_id": sid, "embed_url": f"http://127.0.0.1:8787/#/s/{sid}?embed=1"}
+
+    def design_text(self, session_id: str) -> str:
+        self._check()
+        return self.drawn.get(session_id, "COMPONENTS ON THE CANVAS\n(none)")
+
+    def score(self, session_id: str, transcript: str) -> dict[str, Any]:
+        self._check()
+        self.scored.append((session_id, transcript))
+        return {
+            "design": {
+                "llm": {"mode": "heuristic"},
+                "items": [
+                    {"category": "high-level", "description": "A cache in the read path.",
+                     "weight": 10, "earned": 10, "missing": []},
+                    {"category": "trade-offs", "description": "Explains the store chosen.",
+                     "weight": 10, "earned": 0, "missing": ["Access is by key"]},
+                ],
+            }
+        }
+
+
+def _canvas_problem(title: str, difficulty: int) -> dict[str, Any]:
+    return {
+        "title": title,
+        "difficulty": difficulty,
+        "statement": {
+            "prompt": "Design a service that shortens links. Students should drive.",
+            "clarifyingQuestions": [
+                {"question": "How many new links per day?", "answer": "About a million a day."}
+            ],
+        },
+        "followUps": [
+            {"tier": 2, "question": "A link goes viral. What happens to your cache?",
+             "expectedPoints": ["Hot key on one cache node"]},
+            {"tier": 1, "question": "Why did you pick that data store?",
+             "expectedPoints": ["Access is always by key"]},
+            {"tier": 3, "question": "How would you delete a link everywhere?",
+             "expectedPoints": ["Invalidate cache keys"]},
+        ],
+        "hints": ["Estimate the reads per second first."],
+        "rubric": [{"check": {"kind": "llm", "expectedPoints": ["Cache aside for hot keys"]}}],
+        "referenceSolution": {"summary": "Stateless services, a cache, a key-value store."},
+    }
+
+
+_CANVAS_PROBLEMS = {
+    "url-shortener": _canvas_problem("Design a URL Shortener", 2),
+    "pastebin": _canvas_problem("Design Pastebin", 1),
+}

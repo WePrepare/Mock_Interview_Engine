@@ -244,7 +244,18 @@ class PrefillIn(BaseModel):
     asr: AsrNote | None = None
 
 
+class DesignOut(BaseModel):
+    """The canvas the room shows while the design round is running."""
+
+    segment_index: int
+    canvas_session_id: str
+    embed_url: str
+    title: str
+
+
 class SessionOut(BaseModel):
+    #: Set only while a design question is open.
+    design: DesignOut | None = None
     id: uuid.UUID
     candidate_id: uuid.UUID
     kind: str
@@ -399,6 +410,7 @@ class SessionSummary(BaseModel):
 def session_out(state: SessionState, now: datetime | None = None) -> SessionOut:
     now = now or utcnow()
     return SessionOut(
+        design=_design_view(state),
         id=state.session_id,
         candidate_id=state.candidate_id,
         kind=state.kind,
@@ -446,6 +458,23 @@ def _plan_view(state: SessionState) -> InterviewPlan | None:
     if plan is None or state.is_final or not plan.replans:
         return plan
     return plan.model_copy(update={"replans": []})
+
+
+def _design_view(state: SessionState) -> DesignOut | None:
+    if state.is_final:
+        return None
+    asked = next((t for t in reversed(state.transcript) if t.role == "interviewer"), None)
+    if asked is None or asked.question_source != "m08_canvas":
+        return None
+    design = state.designs.get(str(asked.segment_index))
+    if design is None or state.current_segment != asked.segment_index:
+        return None
+    return DesignOut(
+        segment_index=asked.segment_index,
+        canvas_session_id=design["canvas_session_id"],
+        embed_url=design["embed_url"],
+        title=design["title"],
+    )
 
 
 def _in_closing(state: SessionState) -> bool:

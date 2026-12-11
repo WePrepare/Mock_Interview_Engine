@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from ..dependencies import deps
 from .base import (
+    Canvas,
     CoveragePlanner,
     Evaluator,
     Goals,
@@ -31,12 +32,14 @@ from .fixtures import (
     LocalQuestions,
 )
 from .live import (
+    LiveCanvas,
     LiveCoveragePlanner,
     LiveEvaluator,
     LiveGoals,
     LiveMemory,
     LiveQuestions,
     LiveResumes,
+    canvas_token,
 )
 
 
@@ -52,10 +55,15 @@ class Upstreams:
     #: M22, Follow Your Goal (2026-11-12): goal-interview blueprints. Optional
     #: like every upstream; a fixture by default so older callers still build.
     m22: Goals = field(default_factory=FixtureGoals)
+    #: M08, the design canvas. None where there is no canvas to run a round on.
+    m08: Canvas | None = None
     #: module id -> is it usable right now. Cached by the registry in production.
     is_available: Callable[[str], bool] = lambda _module: True
     #: module id -> the student-facing sentence for when it is not.
     on_missing: Callable[[str], str] = lambda module: f"{module} is unavailable."
+
+    def design_ready(self) -> bool:
+        return self.m08 is not None and self.available("M08")
 
     def available(self, module: str) -> bool:
         try:
@@ -89,7 +97,11 @@ def live_upstreams() -> Upstreams:
         m05=LiveQuestions(url("M05")),
         m13=LiveEvaluator(url("M13")),
         m22=LiveGoals(url("M22")),
-        is_available=registry.is_available,
+        m08=LiveCanvas(url("M08")),
+        # A canvas this module holds no key for cannot run a round.
+        is_available=lambda module: (
+            (module != "M08" or bool(canvas_token())) and registry.is_available(module)
+        ),
         on_missing=on_missing_sentence,
     )
 

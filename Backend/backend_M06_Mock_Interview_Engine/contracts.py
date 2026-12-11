@@ -40,6 +40,8 @@ QuestionSource = Literal[
     "template",
     # FR-6.21: the closing asks the student to ask.
     "closing",
+    # A design problem from M08's canvas, checked by its rubric, not by M13.
+    "m08_canvas",
 ]
 #: Sources whose items M05 owns: what M13 can resolve a package for, and what
 #: the ⚑ can ask M05 to exclude. `local_fallback` is M06's own backup set.
@@ -116,7 +118,9 @@ class PlannedSegment(BaseModel):
     #: `revisit` (2026-10-22): questions from the student's library, asked again.
     #: `m22_goal` (2026-11-12): a part of a goal interview, planned from
     #: M22's blueprint; its questions still come from M05's bank.
-    source: Literal["m05_bank", "m01_claims", "template", "revisit", "m22_goal"] = "m05_bank"
+    source: Literal[
+        "m05_bank", "m01_claims", "template", "revisit", "m22_goal", "m08_canvas"
+    ] = "m05_bank"
     rationale: str = ""
     #: The closing segment. Never dropped, by a re-plan or by the clock.
     is_reserved: bool = False

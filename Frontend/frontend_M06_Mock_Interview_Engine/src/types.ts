@@ -209,7 +209,31 @@ export interface HintOffer {
   unavailable_reason: string | null;
 }
 
+/** The canvas the room shows while a design question is open. */
+export interface SessionDesign {
+  segment_index: number;
+  canvas_session_id: string;
+  embed_url: string;
+  title: string;
+}
+
+/** A design round in the notes: what M08's rubric found. No score. */
+export interface DesignReport {
+  segment_index: number;
+  title: string;
+  checked: boolean;
+  approximate: boolean;
+  criteria: {
+    category: string;
+    description: string;
+    status: "covered" | "partial" | "missed";
+    missing: string[];
+  }[];
+  diagram: string;
+}
+
 export interface Session {
+  design?: SessionDesign | null;
   id: string;
   candidate_id: string;
   kind: "mock" | "drill";
@@ -503,6 +527,7 @@ export interface ResumesResponse {
 }
 
 export interface SessionReport {
+  designs?: DesignReport[];
   session_id: string;
   kind: "mock" | "drill";
   mode: Mode;

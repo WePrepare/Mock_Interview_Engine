@@ -237,6 +237,37 @@ def skipped_item_ids(
     return {row for row in rows if row is not None}
 
 
+def designs_met(db: Session, candidate_id: uuid.UUID) -> set[str]:
+    """The design problems this student has already been given."""
+    events = db.exec(
+        select(SessionEvent)
+        .join(InterviewSession, InterviewSession.id == SessionEvent.session_id)
+        .where(InterviewSession.candidate_id == candidate_id)
+        .where(SessionEvent.kind == "design.opened")
+    ).all()
+    return {str(e.payload.get("problem_id")) for e in events}
+
+
+def designs_unchecked(db: Session, limit: int = 20) -> list[uuid.UUID]:
+    """Sessions with a design round the canvas has not checked yet, newest first."""
+    opened = db.exec(
+        select(SessionEvent)
+        .where(SessionEvent.kind == "design.opened")
+        .order_by(SessionEvent.at.desc())  # type: ignore[attr-defined]
+        .limit(limit * 5)
+    ).all()
+    done = {
+        (e.session_id, e.payload.get("segment_index"))
+        for e in db.exec(
+            select(SessionEvent).where(SessionEvent.kind == "design.scored")
+        ).all()
+    }
+    owing = [
+        e.session_id for e in opened if (e.session_id, e.payload.get("segment_index")) not in done
+    ]
+    return list(dict.fromkeys(owing))[:limit]
+
+
 def recent_panelists(
     db: Session,
     candidate_id: uuid.UUID,

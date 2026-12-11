@@ -7,12 +7,61 @@ M02 does when it calls M01; M04's service routes take `X-Service-Secret`.
 
 from __future__ import annotations
 
+import os
 from typing import Any
+from urllib.parse import quote
 from uuid import UUID
 
 from ..access import identity_headers
 from .base import UpstreamUnavailable
 from .http import JSONClient
+
+#: M08's agent API takes one shared key. It stays on the server: the browser
+#: is given a session's embed link and nothing else.
+CANVAS_TOKEN_VARS = ("M08_INTERVIEWER_TOKEN", "INTERVIEWER_TOKEN")
+
+
+def canvas_token() -> str:
+    return next((v for name in CANVAS_TOKEN_VARS if (v := os.environ.get(name, "").strip())), "")
+
+
+class LiveCanvas:
+    #: Grading reads the whole design with a model; it runs off the turn.
+    SCORE_TIMEOUT_S = 90.0
+
+    def __init__(self, base_url: str):
+        self.http = JSONClient("M08", base_url)
+
+    @staticmethod
+    def _auth() -> dict[str, str]:
+        return {"Authorization": f"Bearer {canvas_token()}"}
+
+    def problems(self) -> list[dict[str, Any]]:
+        return self.http.get("/api/problems").body or []
+
+    def problem(self, problem_id: str) -> dict[str, Any]:
+        path = f"/api/agent/problems/{quote(problem_id, safe='')}"
+        return self.http.get(path, headers=self._auth()).body
+
+    def create_session(self, problem_id: str, candidate_id: UUID) -> dict[str, Any]:
+        body = self.http.post(
+            "/api/agent/sessions",
+            {"problemId": problem_id, "candidateId": str(candidate_id), "mode": "interview"},
+            headers=self._auth(),
+        ).body
+        return {"session_id": body["session"]["id"], "embed_url": body["embedUrl"]}
+
+    def design_text(self, session_id: str) -> str:
+        path = f"/api/agent/sessions/{quote(session_id, safe='')}/design/text"
+        return str(self.http.get(path, headers=self._auth(), text=True).body or "")
+
+    def score(self, session_id: str, transcript: str) -> dict[str, Any]:
+        return self.http.post(
+            f"/api/agent/sessions/{quote(session_id, safe='')}/score",
+            {"transcript": transcript},
+            headers=self._auth(),
+            timeout_s=self.SCORE_TIMEOUT_S,
+        ).body
 
 
 class LiveCoveragePlanner:

@@ -156,6 +156,8 @@ def sweep_once(
     close_abandoned(session_factory, upstreams, llm)
     with session_factory() as db:
         owing = outbox.sessions_owing(db, limit=SESSIONS_PER_SWEEP)
+        if upstreams.design_ready():
+            owing = list(dict.fromkeys([*owing, *store.designs_unchecked(db)]))
     for session_id in owing:
         try:
             with session_factory() as db:

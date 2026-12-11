@@ -158,7 +158,11 @@ function TrackChoice({
           // the Practice mode and read as one of its settings.
           <span
             className="shrink-0 whitespace-nowrap rounded-full bg-surface-sunken px-1.5 py-px text-2xs text-ink-faint"
-            title="Its questions are new and no person has reviewed them yet, so answers are practised, not scored."
+            title={
+              track.round_type === "design_canvas"
+                ? "Your design is checked against a rubric in the notes. It does not change your skill graph."
+                : "Its questions are new and no person has reviewed them yet, so answers are practised, not scored."
+            }
           >
             not scored
           </span>

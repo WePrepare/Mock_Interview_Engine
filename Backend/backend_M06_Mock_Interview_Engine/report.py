@@ -274,7 +274,48 @@ class Summary(BaseModel):
     focus: list[str] = Field(default_factory=list)
 
 
+class DesignCriterion(BaseModel):
+    category: str
+    description: str
+    status: str  # covered | partial | missed
+    missing: list[str] = Field(default_factory=list)
+
+
+class DesignReport(BaseModel):
+    """A design round: what was drawn, and what M08's rubric found in it."""
+
+    segment_index: int
+    title: str
+    #: False until the canvas has checked it — it may be down.
+    checked: bool = False
+    #: Checked by keyword matching, not by a model.
+    approximate: bool = False
+    criteria: list[DesignCriterion] = Field(default_factory=list)
+    diagram: str = ""
+
+
+def _designs(state: SessionState) -> list[DesignReport]:
+    # After the end only: mid-interview the criteria are the answer key.
+    if not state.is_final:
+        return []
+    out = []
+    for key, design in sorted(state.designs.items(), key=lambda kv: int(kv[0])):
+        result = design.get("result")
+        out.append(
+            DesignReport(
+                segment_index=int(key),
+                title=design.get("title", ""),
+                checked=result is not None,
+                approximate=bool((result or {}).get("approximate")),
+                criteria=(result or {}).get("criteria") or [],
+                diagram=design.get("diagram", ""),
+            )
+        )
+    return out
+
+
 class SessionReport(BaseModel):
+    designs: list[DesignReport] = Field(default_factory=list)
     session_id: str
     kind: str
     mode: str
@@ -1072,6 +1113,7 @@ def build(
     )
 
     return SessionReport(
+        designs=_designs(state),
         session_id=str(state.session_id),
         kind=state.kind,
         mode=state.mode,

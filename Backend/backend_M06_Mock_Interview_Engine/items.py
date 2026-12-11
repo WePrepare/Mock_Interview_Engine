@@ -73,6 +73,9 @@ class Item:
     parts: tuple[Part, ...] = ()
     #: The full stem as authored, when `stem` is only its first part.
     full_stem: str = ""
+    #: A design problem's prepared answers about its requirements:
+    #: `(question, answer)` (`design_round.py`).
+    clarifications: tuple[tuple[str, str], ...] = ()
 
     @property
     def answer_key(self) -> list[str]:
@@ -250,6 +253,7 @@ def to_dict(item: Item) -> dict[str, Any]:
             for p in item.parts
         ],
         "full_stem": item.full_stem,
+        "clarifications": [list(c) for c in item.clarifications],
     }
 
 
@@ -277,6 +281,7 @@ def from_dict(data: dict[str, Any]) -> Item:
             for p in data.get("parts") or []
         ),
         full_stem=str(data.get("full_stem") or ""),
+        clarifications=tuple((str(q), str(a)) for q, a in data.get("clarifications") or []),
     )
 
 

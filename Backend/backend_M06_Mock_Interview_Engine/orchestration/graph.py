@@ -52,9 +52,9 @@ from typing import Annotated, Any, TypedDict
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 
+from .. import design_round, pacing, thread
 from .. import panel as seating
 from .. import steelman as steelman_line
-from .. import thread
 from ..agents.guard import AnswerScreen, SafetyGuard, neutralise, rule_screen
 from ..agents.interviewer import Interviewer, Utterance
 from ..agents.strategist import ProbeStrategist
@@ -765,6 +765,38 @@ def _answer_given(state: SessionState, answer: str) -> str:
     return f"{original.text}\n{answer}" if original is not None else answer
 
 
+def _decided(outcome: Outcome) -> dict[str, Any]:
+    out: dict[str, Any] = {"outcome": outcome}
+    if outcome.move.kind == "end_session":
+        out["finish"] = "conduct"
+    return out
+
+
+def _segment_now(state: SessionState):
+    plan = state.plan
+    if plan is None:
+        return None
+    return next((s for s in plan.segments if s.index == state.current_segment), None)
+
+
+def _decide_design(inp: StepInput, ladder: ProbeLadderState, verdict, item: Item, deps: Deps):
+    """The design round's own policy (`design_round.decide`): not the ladder."""
+    segment = _segment_now(inp.state)
+    out_of_time = segment is not None and (
+        pacing.over_time(inp.state, segment, inp.now, 0.0)
+        or pacing.read(inp.state, inp.now).closing_due
+    )
+    return design_round.decide(
+        ladder,
+        verdict,
+        ctx=thread.context(inp.state, item, inp.answer or ""),
+        hints_available=deps.ladder_for(inp.state).hints_available,
+        hints_left=max(len(item.hint_ladder) - inp.state.hint_level, 0),
+        conduct_warnings=inp.state.flags.conduct_warnings,
+        out_of_time=out_of_time,
+    )
+
+
 def build(deps: Deps):
     def entry(s: StepState) -> str | list[str]:
         inp = s["inp"]
@@ -849,6 +881,8 @@ def build(deps: Deps):
         assert inp.item is not None
         item = inp.item
         ladder = inp.state.ladder or ProbeLadderState(concept_id=item.concept_id)
+        if item.source == design_round.SOURCE:
+            return _decided(_decide_design(inp, ladder, s["verdict"], item, deps))
         outcome = decide(
             ladder,
             s["verdict"],
@@ -861,10 +895,7 @@ def build(deps: Deps):
             # steelman, and a replayed step must decide it the same way.
             rng=random.Random(f"{inp.state.session_id}:{len(inp.state.transcript)}").random,
         )
-        out: dict[str, Any] = {"outcome": outcome}
-        if outcome.move.kind == "end_session":
-            out["finish"] = "conduct"
-        return out
+        return _decided(outcome)
 
     def not_caught(s: StepState) -> dict[str, Any]:
         """M11's FR-11.16: ask to hear it again — no verdict, no depth."""
@@ -911,13 +942,20 @@ def build(deps: Deps):
                 inp.answer or "",
             ),
         )
+        designing = item.source == design_round.SOURCE
+        if designing:
+            diagram = (inp.state.designs.get(str(inp.state.current_segment)) or {}).get("diagram")
+            last_answer = design_round.with_diagram(last_answer, diagram or "")
         out: dict[str, Any] = {"item": item, "new_question": False}
         # One "keep it moving" per round, and only before a follow-up or a
         # redirect: before a hint or a request to rephrase it would read as
         # impatience with a student who asked for help. In a panel it comes
         # from whoever on it ran out of patience first.
         nudger = (
-            _nudger(inp.state, seated, persona, inp.answer) if move.kind in NUDGEABLE else None
+            _nudger(inp.state, seated, persona, inp.answer)
+            # A long walk through a design is what was asked for.
+            if move.kind in NUDGEABLE and not designing
+            else None
         )
         before: list[tuple[str, str]] = []
         prefix = ""
@@ -1014,6 +1052,10 @@ def build(deps: Deps):
                 utterance = Utterance(said, "template", question=repeat_q)
         elif move.kind == "redirect_once":
             utterance = Utterance(f"{lines.redirect} {repeat_q}", "template", question=repeat_q)
+        elif move.kind == "answer_briefly" and designing:
+            # A question about the requirements gets the problem's answer.
+            said = design_round.clarification(item, inp.answer or "")
+            utterance = Utterance(said, "template", question=repeat_q)
         elif move.kind == "answer_briefly":
             utterance = Utterance(
                 f"{lines.answer_briefly} {repeat_q}", "template", question=repeat_q

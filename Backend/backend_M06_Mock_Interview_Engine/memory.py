@@ -103,7 +103,7 @@ def remember(
 ) -> QuestionAttempt | None:
     """Write this question's attempt, and flag it in the library when it was
     left as a real gap. Never raises into the interview."""
-    if item is None or item.source == "closing" or question.retry:
+    if item is None or item.source in ("closing", "m08_canvas") or question.retry:
         return None
     _question, asked, answered = outbox.thread_of(state, question.turn_id)
     if not answered:

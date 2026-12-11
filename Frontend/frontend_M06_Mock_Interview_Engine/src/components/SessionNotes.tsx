@@ -74,7 +74,7 @@ import {
   nextSteps,
   strengths,
 } from "../notes";
-import type { QuestionReport, ReportSummary, SessionReport } from "../types";
+import type { QuestionReport, ReportSummary, SessionReport, DesignReport } from "../types";
 import { StatusBadge, StatusIcon } from "./Status";
 
 /** The notes as plain text, for the student to send where they choose. */
@@ -696,6 +696,57 @@ type Shown = "all" | "work" | "correct";
 
 /** The question's star (2026-10-22): saved to practise again. The
  *  interview's own flag is shown beside it and survives an unstar. */
+const DESIGN_STATUS = { covered: "Covered", partial: "Partly", missed: "Missed" } as const;
+
+/** A design round: the canvas's rubric, line by line. No score. */
+function DesignNotes({ design }: { design: DesignReport }) {
+  return (
+    <section className="mt-8 rounded-2xl border border-line bg-surface p-5">
+      <h2 className="text-lg font-semibold text-ink">Your system design: {design.title}</h2>
+      {!design.checked ? (
+        <p className="mt-2 text-sm text-ink-soft">
+          Not checked yet — it will appear here once the design canvas has looked at it.
+        </p>
+      ) : (
+        <>
+          {design.approximate && (
+            <p className="mt-2 text-2xs text-session-degraded">
+              Checked by keyword matching, so treat the written points as approximate.
+            </p>
+          )}
+          <ul className="mt-3 space-y-2">
+            {design.criteria.map((criterion) => (
+              <li key={criterion.description} className="flex gap-3 text-sm">
+                <span
+                  className={`w-16 shrink-0 text-2xs font-semibold ${
+                    criterion.status === "covered" ? "text-brand" : "text-ink-faint"
+                  }`}
+                >
+                  {DESIGN_STATUS[criterion.status]}
+                </span>
+                <span className="min-w-0 text-ink">
+                  {criterion.description}
+                  {criterion.status !== "covered" && criterion.missing.length > 0 && (
+                    <span className="block text-2xs text-ink-soft">{criterion.missing.join("; ")}</span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {design.diagram && (
+        <details className="mt-4">
+          <summary className="cursor-pointer text-sm font-medium text-ink">What was on your canvas</summary>
+          <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-2xs leading-relaxed text-ink-soft">
+            {design.diagram}
+          </pre>
+        </details>
+      )}
+    </section>
+  );
+}
+
 function SaveToggle({ sessionId, question }: { sessionId: string; question: QuestionReport }) {
   const star = useStar(sessionId);
   const [starred, setStarred] = useState(Boolean(question.starred));
@@ -920,6 +971,10 @@ export function SessionNotes({ sessionId }: { sessionId: string }) {
           </ul>
         </section>
       )}
+
+      {(data.designs ?? []).map((design) => (
+        <DesignNotes key={design.segment_index} design={design} />
+      ))}
 
       {data.your_questions.length > 0 && (
         <section className="mt-8">

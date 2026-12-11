@@ -336,7 +336,8 @@ def _ceiling(plan, leaving, upcoming, s: Signals, before) -> Replan:
     def change(by_index):
         for seg in upcoming:
             if seg.index in by_index and by_index[seg.index].dropped_reason is None:
-                by_index[seg.index].question_budget += 1
+                if seg.source != "m08_canvas":
+                    by_index[seg.index].question_budget += 1
 
     return Replan(
         at_segment=leaving.index,
