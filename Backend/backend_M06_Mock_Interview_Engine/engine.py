@@ -666,7 +666,7 @@ class Engine:
 
     def _bootstrap(self, row: InterviewSession, state: SessionState) -> str:
         """Spec §6.1 steps 3–4, for what exists by day 2. Each part optional."""
-        if state.kind == SessionKind.drill.value:
+        if state.kind == SessionKind.drill.value or row.source_module == "M09":
             return ""
         already_planned = state.plan is not None
         up = self.upstreams
@@ -825,9 +825,7 @@ class Engine:
                 studied_concepts=studied,
                 resume_included=state.include_resume or resume_only,
                 resume_id=state.resume_id,
-                recent_personas=store.recent_panelists(
-                    self.db, row.candidate_id, exclude=row.id
-                ),
+                recent_personas=store.recent_panelists(self.db, row.candidate_id, exclude=row.id),
                 resume_only=resume_only,
                 revisit=tuple(r.get("item") or {} for r in state.revisit),
                 blueprint=blueprint,
@@ -1800,7 +1798,7 @@ class Engine:
         (keyed by the question's first answer), so ending a session just
         after a question closed writes nothing twice. Written before anything
         is sent, so a crash costs a delay and not a score."""
-        if question_turn_id is None:
+        if question_turn_id is None or row.source_module == "M09":
             return
         state = self.state(row.id)
         question, _asked, answered = outbox.thread_of(state, question_turn_id)
@@ -2214,9 +2212,14 @@ class Engine:
             raise InvalidTransition("That question has already moved on.")
         asked = state.turn(state.open_turn_id)
         question = state.open_question_turn()
-        if asked is None or question is None or "closing" in (
-            asked.question_source,
-            question.question_source,
+        if (
+            asked is None
+            or question is None
+            or "closing"
+            in (
+                asked.question_source,
+                question.question_source,
+            )
         ):
             raise InvalidTransition("This part is for your questions — there's nothing to skip.")
         follow_up = state.ladder is not None and state.ladder.depth > 0
@@ -2622,7 +2625,7 @@ class Engine:
         `time_overrun` before anything else). Two changes at one crossing is
         two live notes at once and a plan that wanders (Trap 4).
         """
-        if self._changed_this_step:
+        if self._changed_this_step or row.source_module == "M09":
             return state
         found = replan.evaluate(
             state, self._log_with(row, pending), leaving, now, self._concept_lookup()
@@ -2703,6 +2706,8 @@ class Engine:
         round that is about to give way to the closing would be the
         interviewer contradicting itself in one breath.
         """
+        if row.source_module == "M09":
+            return state
         closing_due = pacing.read(state, now).closing_due
         for mark in pacing.warnings_due(state, now):
             payload: dict = {"at": mark}
@@ -2807,9 +2812,7 @@ class Engine:
         if state.closing_asked > 0:
             return Selected(None, empty_reason="plan_complete", bridge=bridge)
         item = Item(stem="", source="closing", concept_id="closing", label="Your questions")
-        return Selected(
-            item, {"reason": "closing"}, bridge=bridge, persona=arriving_speaker(state)
-        )
+        return Selected(item, {"reason": "closing"}, bridge=bridge, persona=arriving_speaker(state))
 
     def _round_type(self, state: SessionState) -> str:
         """The plan's answer, because the plan already asked M05 at plan time.
@@ -2964,6 +2967,14 @@ class Engine:
         self, row: InterviewSession, state: SessionState, now: datetime
     ) -> Selected:
         segment = self.segment(state)
+        if row.source_module == "M09" and segment is not None:
+            asked = {turn.question_id for turn in state.transcript if turn.role == "interviewer"}
+            for entry in state.revisit:
+                if entry["segment"] == segment.index:
+                    item = from_dict(entry["item"])
+                    if item.question_id not in asked:
+                        return Selected(item, {"reason": "m09_reviewed"})
+            return Selected(None, empty_reason="plan_complete")
         if segment is not None and segment.kind == "closing":
             return self._closing_item(state, None)
         if segment is not None and segment.kind == "project":
