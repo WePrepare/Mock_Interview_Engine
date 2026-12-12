@@ -1,6 +1,7 @@
-import { type ComponentType, type ReactNode, useState } from "react";
+import { type ComponentType, type FormEvent, type ReactNode, useState } from "react";
 
-import { Button, candidateIdOf, useSession as useIdentity } from "@ai/core";
+import { Button, api, candidateIdOf, useSession as useIdentity } from "@ai/core";
+import { useMutation, useQuery } from "@tanstack/react-query";
 
 import { useSession } from "../api";
 import { InterviewStage } from "./InterviewStage";
@@ -12,8 +13,63 @@ export type IntegrityWrapper = ComponentType<{
   mode: IntegrityMode;
   scope: string;
   onDecline: () => void;
-  children: ReactNode;
+  children: (_end: () => Promise<unknown>, integritySessionId: string | null) => ReactNode;
 }>;
+
+function FollowupRoom({ sessionId, integritySessionId }: { sessionId: string; integritySessionId: string | null }) {
+  const { data: interview } = useSession(sessionId);
+  const [answer, setAnswer] = useState("");
+  const [completedId, setCompletedId] = useState<string | null>(null);
+  const { data: followup } = useQuery({
+    queryKey: ["m06-integrity-followup", sessionId, integritySessionId, interview?.open_turn_id],
+    queryFn: () => api.post<{ id: string; prompt: string } | null>(
+      `/v1/interviews/${sessionId}/integrity-followup`, { integrity_session_id: integritySessionId },
+    ),
+    enabled: Boolean(integritySessionId && interview?.status === "live" && interview.open_turn_id),
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const submit = useMutation({
+    mutationFn: (id: string) => api.post<void>(`/v1/interviews/${sessionId}/integrity-followup/answer`, {
+      integrity_session_id: integritySessionId, followup_id: id, text: answer.trim(),
+    }),
+    onSuccess: (_, id) => {
+      setCompletedId(id);
+      setAnswer("");
+    },
+  });
+  const active = interview?.status === "live" && followup && followup.id !== completedId ? followup : null;
+
+  function send(event: FormEvent) {
+    event.preventDefault();
+    if (active && answer.trim()) submit.mutate(active.id);
+  }
+
+  return (
+    <>
+      {active && (
+        <form onSubmit={send} className="mx-auto max-w-xl space-y-4 px-4 py-8">
+          <h1 className="text-xl font-semibold text-ink">Follow-up question</h1>
+          <p id="integrity-followup-prompt" className="text-ink">{active.prompt}</p>
+          <label htmlFor="integrity-followup-answer" className="block text-sm font-medium text-ink">Your answer</label>
+          <textarea id="integrity-followup-answer" aria-describedby="integrity-followup-prompt"
+            className="block w-full rounded-md border border-line bg-surface p-3 text-ink"
+            rows={4} value={answer} onChange={(event) => setAnswer(event.target.value)} />
+          {submit.isError && <p role="alert" className="text-sm text-ink">The follow-up could not be completed.</p>}
+          <Button type="submit" disabled={!answer.trim() || submit.isPending}>
+            {submit.isPending ? "Saving…" : submit.isError ? "Try again" : "Continue interview"}
+          </Button>
+          {submit.isError && (
+            <Button type="button" variant="secondary" onClick={() => setCompletedId(active.id)}>
+              Return to interview
+            </Button>
+          )}
+        </form>
+      )}
+      <div hidden={Boolean(active)}><InterviewStage sessionId={sessionId} supplementalActive={Boolean(active)} /></div>
+    </>
+  );
+}
 
 function RoomMode({ sessionId, candidateId, Wrapper }: {
   sessionId: string;
@@ -45,7 +101,7 @@ function RoomMode({ sessionId, candidateId, Wrapper }: {
   if (mode) {
     return (
       <Wrapper candidateId={candidateId} mode={mode} scope={sessionId} onDecline={() => choose(null)}>
-        <InterviewStage sessionId={sessionId} />
+        {(_, integritySessionId) => <FollowupRoom sessionId={sessionId} integritySessionId={integritySessionId} />}
       </Wrapper>
     );
   }
