@@ -2606,7 +2606,15 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
             // In view while the answer box is reached (2026-10-12: on a 1280x680
             // window the faces had scrolled away): pinned under the header,
             // its background hiding what scrolls beneath.
-            <div className="mt-4 lg:sticky lg:top-[calc(3.5rem+var(--room-head,3.75rem))] lg:z-10 lg:mt-0 lg:bg-canvas lg:pt-3">
+            // Not while the panel has a canvas open (a design round): the faces then covered the top
+            // of the canvas, which needs the room under the header (2026-12-17).
+            <div
+              className={
+                panelAsksDesign
+                  ? "mt-4 lg:mt-0 lg:pt-3"
+                  : "mt-4 lg:sticky lg:top-[calc(3.5rem+var(--room-head,3.75rem))] lg:z-10 lg:mt-0 lg:bg-canvas lg:pt-3"
+              }
+            >
               <PanelView
                 panel={panel.length ? panel : data.interviewer ? [data.interviewer] : []}
                 speakingId={speakingId}

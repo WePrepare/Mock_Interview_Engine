@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_DESIGN_CHARS, canvasOrigin, designAnswer, designUnavailableAnswer, designWorkspaceOf, frameUrl, savedMessage } from "./design";
+import { MAX_DESIGN_CHARS, canvasOrigin, designAnswer, designUnavailableAnswer, designWorkspaceOf, frameUrl, savedMessage, withoutEmptyTail } from "./design";
 
 const ws = { kind: "design", problem_id: "url-shortener", session_id: "s1", embed_url: "http://127.0.0.1:8108/#/s/s1?embed=1" };
 
@@ -41,6 +41,14 @@ describe("savedMessage", () => {
   });
 });
 
+describe("withoutEmptyTail", () => {
+  it("drops only a heading that ends the text with nothing under it", () => {
+    expect(withoutEmptyTail("A\n- x\n\nWRITTEN ANSWERS")).toBe("A\n- x");
+    expect(withoutEmptyTail("A\n\nCONNECTIONS\n(none)")).toBe("A\n\nCONNECTIONS\n(none)");
+    expect(withoutEmptyTail("COMPONENTS ON THE CANVAS")).toBe("COMPONENTS ON THE CANVAS");
+  });
+});
+
 describe("designAnswer", () => {
   it("puts the student's words first and marks the design", () => {
     const a = designAnswer("  I would start with a cache.  ", "Client -> API -> DB");
@@ -50,6 +58,14 @@ describe("designAnswer", () => {
   it("says so when nothing is drawn", () => {
     expect(designAnswer("Talking first.", "  ")).toMatch(/Nothing is drawn on the canvas yet/);
     expect(designAnswer("Talking first.", null)).toMatch(/Nothing is drawn/);
+  });
+  it("leaves out M08's empty WRITTEN ANSWERS heading, and keeps it when something is written", () => {
+    const empty = "COMPONENTS ON THE CANVAS\n- DNS [DNS]\n\nCONNECTIONS\n(none)\n\nWRITTEN ANSWERS";
+    const a = designAnswer("Talking.", empty);
+    expect(a).not.toContain("WRITTEN ANSWERS");
+    expect(a).toContain("CONNECTIONS\n(none)");
+    const written = `${empty}\n## Requirements\nSearch as you type.`;
+    expect(designAnswer("Talking.", written)).toContain("WRITTEN ANSWERS\n## Requirements\nSearch as you type.");
   });
   it("cuts a huge design, never the student's words", () => {
     const a = designAnswer("my words", "x".repeat(MAX_DESIGN_CHARS + 500));

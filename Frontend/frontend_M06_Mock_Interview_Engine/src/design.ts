@@ -59,12 +59,20 @@ export function savedMessage(data: unknown, sessionId: string): CanvasSaved | nu
 export const MAX_DESIGN_CHARS = 6000;
 
 /**
+ * M08 prints every heading of its design text, "WRITTEN ANSWERS" included, even when the student wrote
+ * nothing under it. A heading at the very end with nothing after it tells the panel nothing, so it goes.
+ */
+export function withoutEmptyTail(text: string): string {
+  return text.replace(/\n+[A-Z][A-Z ]{2,}\s*$/, "").trimEnd();
+}
+
+/**
  * What goes to the panel as the answer: the student's own words, then the design. Marked so the
  * evaluator can tell what was said from what was drawn.
  */
 export function designAnswer(spoken: string, designText: string | null): string {
   const said = spoken.trim();
-  const drawn = (designText ?? "").trim();
+  const drawn = withoutEmptyTail((designText ?? "").trim());
   if (!drawn) return `${said}\n\n(Nothing is drawn on the canvas yet.)`;
   const body = drawn.length > MAX_DESIGN_CHARS ? `${drawn.slice(0, MAX_DESIGN_CHARS)}\n… (the rest of the design is cut)` : drawn;
   return `${said}\n\n---\nMy design, as drawn on the canvas:\n${body}`;
