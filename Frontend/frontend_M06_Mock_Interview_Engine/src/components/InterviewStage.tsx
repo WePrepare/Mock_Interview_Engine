@@ -107,6 +107,7 @@ import {
   useResume,
   useResumeState,
   useRetry,
+  fetchDesign,
   useSession,
   useSkip,
   useStar,
@@ -129,6 +130,8 @@ import {
 import { LiveCoding } from "@ai/m07";
 
 import { codingBufferId, codingRequestFromTurn, fencedAnswer, isCodingQuestion, problemOf } from "../coding";
+import { designAnswer, designUnavailableAnswer, designWorkspaceOf } from "../design";
+import { DesignRoom } from "./DesignRoom";
 import { useInterviewStream } from "../stream";
 import type { HintOffer, PersonaCard, Session, TurnPart, TurnView } from "../types";
 import { Face } from "../ui/Face";
@@ -1517,6 +1520,15 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
   // The microphone stays shut in code mode, as it always has been; the coding
   // room is code mode from the panel's side.
   const codeEntry = codeMode || panelAsksCode;
+
+  // ── System design on the canvas (M08) ──────────────────────────────────────
+  // Like coding, only the panel opens it, by asking a design question; the room M06 opened for it
+  // rides on the turn. Unlike coding it sits ABOVE the answer box and does not replace it: the student
+  // draws and talks, and what is sent is their words plus the design as it stands (`submit` below).
+  const designWorkspace = data?.open_turn_id && !data.in_closing ? designWorkspaceOf(codingTurn) : null;
+  const panelAsksDesign = designWorkspace !== null;
+  const designFetching = useRef(false);
+  const designAttached = useRef(false);
   /** The first line of the question open now — what a star saves. */
   const questionId = useMemo(() => {
     const turns = data?.transcript ?? [];
@@ -2277,6 +2289,27 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
   ) {
     const typed = (spoken ?? draft).trim();
     if (!typed || !data?.open_turn_id || (spoken === undefined && listening.writing)) return;
+    // A design round: the answer carries the design as it stands, read now so a line drawn a moment
+    // ago is in it. If the canvas cannot be read the answer still goes, and says so.
+    if (panelAsksDesign && !designAttached.current) {
+      if (designFetching.current) return;
+      designFetching.current = true;
+      void fetchDesign(sessionId)
+        .then(
+          (d) => designAnswer(typed, d.design_text),
+          () => designUnavailableAnswer(typed),
+        )
+        .then((full) => {
+          designAttached.current = true;
+          try {
+            submit(full, speechEndedAt, asr, audio);
+          } finally {
+            designAttached.current = false;
+            designFetching.current = false;
+          }
+        });
+      return;
+    }
     // Sent as the microphone left it: M06 asks them to finish it rather
     // than judging half an answer. Anything added since, and it is theirs.
     const cut = cutDraft.current !== null && cutDraft.current === typed;
@@ -2572,7 +2605,7 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
                 text={currentQuestion ?? "Ask anything — the team, the work, what happens next."}
                 asker={askerName}
                 closing={data.in_closing}
-                pinned={!panelAsksCode}
+                pinned={!panelAsksCode && !panelAsksDesign}
               />
             </div>
           )}
@@ -2630,6 +2663,11 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
             <p className="mt-4 text-2xs text-ink-faint" role="status">
               {data.plan_notes[data.plan_notes.length - 1]}
             </p>
+          )}
+
+          {designWorkspace && (data.status === "live" || data.status === "paused") && (
+            // M08's canvas, above the answer box and not instead of it: draw and talk, then send both.
+            <DesignRoom key={designWorkspace.session_id} workspace={designWorkspace} title={codingSegment?.title || "System design"} />
           )}
 
           {data.status === "live" && data.retry_offered ? (

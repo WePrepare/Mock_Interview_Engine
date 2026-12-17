@@ -39,6 +39,10 @@ Days 1 to 3 of the 15-day build order. A defend drill runs end to end on the liv
 
 147 tests and 19 release gates pass, ruff and `tsc` are clean, and no test opens a socket. Against the live account, a rung reaches the screen in about 2.0 s at p95 (AC-6.4 allows 2.5 s).
 
+## System-design rounds (M08)
+
+A `design` round in the plan is kept when M08 (the System Design Canvas, API 8108) answers its health check, and dropped with a sentence when it does not. The panel asks a problem from M08's bank (`adapters/live.py: LiveSystemDesign`, which holds `M08_INTERVIEWER_TOKEN`), M08's canvas opens above the answer box (`DesignRoom.tsx`, an iframe of M08's embed mode) and stays for the follow-ups, and each answer carries the student's words plus the design as text (`design.ts`, read through `GET /v1/interviews/{id}/design` so M08's key never reaches a browser). Not scored yet: M13 has no system-design rubric. `M08_DESIGN_LEVEL` picks the problem level (default 2).
+
 ## Design decisions worth knowing
 
 - **Sequence numbers come from the validated state**, not from `max(seq)` read afterwards. Otherwise a tab that lost a race commits a second answer to one question. A test forces the race.

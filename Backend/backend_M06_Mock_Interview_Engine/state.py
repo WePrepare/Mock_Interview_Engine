@@ -360,6 +360,7 @@ def _question_asked(s: SessionState, p: dict, at: datetime) -> None:
             text=p["text"],
             question_text=p.get("question_text") or p["text"],
             modality=p.get("modality", "verbal"),
+            workspace=p.get("workspace"),
             question_id=UUID(str(p["question_id"])) if p.get("question_id") else None,
             question_source=p.get("question_source"),
             rubric_round_type=p.get("rubric_round_type"),

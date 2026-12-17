@@ -43,6 +43,23 @@ class Goals(Protocol):
     def context(self, candidate_id: UUID) -> dict[str, Any] | None: ...
 
 
+class SystemDesign(Protocol):
+    """M08 — System Design Canvas. Its problems become design questions asked on its canvas."""
+
+    def pick_item(
+        self, *, seed: str, exclude: list[str], level: int | None = None
+    ) -> dict[str, Any] | None:
+        """One problem from M08's bank as an M06 item dict (`GET /api/agent/problems/{id}/interview-item`),
+        chosen from those not in `exclude`, the same one for the same `seed`. None when nothing is left."""
+
+    def open_session(self, problem_id: str, candidate_id: str) -> dict[str, str]:
+        """`POST /api/agent/sessions` → `{"session_id", "embed_url"}`: the room the student draws in."""
+
+    def handoff(self, session_id: str, *, score: bool = False) -> dict[str, Any]:
+        """`GET /api/agent/sessions/{id}/handoff`: the design as text, the write-up, how it grew and,
+        with `score`, M08's evaluation."""
+
+
 class CoveragePlanner(Protocol):
     """M02 — JD Parser & Coverage Planner."""
 

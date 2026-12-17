@@ -58,7 +58,7 @@ MODALITY_BLOCKED = {
         "The coding part isn't run inside a mock interview yet, so it is left out here. "
         "Practise it in Live coding, where your code is run and judged."
     ),
-    "design": "The system-design round isn't built yet, so this part is left out.",
+    "design": "The system-design canvas isn't reachable right now, so this part is left out.",
 }
 
 #: The closing is reserved: never dropped by a re-plan or by the clock
@@ -119,6 +119,9 @@ class PlanInputs:
     #: Rubric round types M05 answered for at plan time (§6.1 step 5). Empty
     #: means M05 could not be asked; that is not the same as "nothing to ask".
     available_round_types: tuple[str, ...] = ()
+    #: M08 (the system-design canvas) answered at plan time. A `design` round is kept when it
+    #: did, and dropped with the usual sentence when it did not.
+    design_available: bool = False
     #: M01's risky or vague claims. A project segment exists only if there is
     #: at least one (day 6).
     claims: tuple[dict[str, Any], ...] = ()
@@ -252,6 +255,9 @@ FOCUS_UNSERVED = (
 
 def _blocked(inputs: PlanInputs, modality: str) -> str | None:
     """Why this round cannot run, or None. The sentence a student reads."""
+    if modality == "design":
+        # Its questions come from M08's own bank, not M05's, so M05's round types do not apply.
+        return None if inputs.design_available else MODALITY_BLOCKED["design"]
     if modality not in SERVABLE_MODALITIES:
         return MODALITY_BLOCKED.get(
             modality, f"The {modality} round isn't built yet, so this part is left out."

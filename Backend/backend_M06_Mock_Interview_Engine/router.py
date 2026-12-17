@@ -978,6 +978,37 @@ def read_session(session_id: uuid.UUID, db: Session = Depends(get_session)) -> S
     return session_out(store.load_state(db, session_id))
 
 
+@router.get("/interviews/{session_id}/design")
+def design_so_far(
+    session_id: uuid.UUID,
+    db: Session = Depends(get_session),
+    upstreams: Upstreams = Depends(get_upstreams),
+) -> dict:
+    """What the student has drawn so far in the open design round, as text.
+
+    The browser adds it to the answer it sends the panel (as coding sends its code), and asks
+    here rather than M08 so that M08's interviewer key never reaches a browser. 404 when no
+    design round has been opened in this interview.
+    """
+    _row_or_404(db, session_id)
+    state = store.load_state(db, session_id)
+    asked = [
+        t for t in state.transcript if t.role == "interviewer" and (t.workspace or {}).get("kind") == "design"
+    ]
+    if not asked:
+        raise HTTPException(status_code=404, detail="No design round has been opened in this interview.")
+    design_session = str((asked[-1].workspace or {})["session_id"])
+    try:
+        handoff = upstreams.m08.handoff(design_session)
+    except UpstreamUnavailable as exc:
+        raise HTTPException(status_code=503, detail=upstreams.on_missing("M08")) from exc
+    return {
+        "design_text": handoff.get("designText", ""),
+        "components": handoff.get("components", 0),
+        "sections": handoff.get("sections", {}),
+    }
+
+
 @router.get("/interviews/{session_id}/opening")
 def opening(session_id: uuid.UUID, db: Session = Depends(get_session)) -> dict:
     """What the panel will say first, before its first question (2026-10-08).

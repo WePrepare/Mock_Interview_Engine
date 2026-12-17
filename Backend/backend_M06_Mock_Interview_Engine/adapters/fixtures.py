@@ -559,3 +559,85 @@ class FixtureGoals:
     def context(self, candidate_id: UUID) -> dict[str, Any] | None:
         return self.contexts.get(str(candidate_id))
 
+
+
+class FixtureSystemDesign:
+    """M08 in process: two small problems, deterministic, no network. Tests set `design_text` to
+    stand in for what the student has drawn."""
+
+    PROBLEMS = (
+        {
+            "stem": "Design a URL shortener that serves a billion redirects a day.",
+            "source": "m08_problem",
+            "question_id": None,
+            "concept_id": "url-shortener",
+            "rubric_round_type": None,
+            "key_points": [
+                {"id": "ids", "statement": "Unique short codes without collisions", "required": True},
+                {"id": "cache", "statement": "Caches the read-heavy redirect path", "required": False},
+            ],
+            "follow_ups": {
+                "1": "How do you generate the short code?",
+                "2": "Redirects are 100x the writes. What changes?",
+                "3": "A region goes down. What happens to redirects?",
+            },
+            "expects": {
+                "1": ["Counter or hash with collision handling"],
+                "2": ["Cache in front of the store"],
+                "3": ["Replicas in another region"],
+            },
+            "hint_ladder": ["Start with the two operations: create and redirect."],
+            "time_budget_s": 1800,
+            "label": "Design a URL Shortener",
+            "reference_answer": "Counter-based codes, a cache and a replicated store.",
+            "misconceptions": [],
+            "problem_id": "url-shortener",
+            "level": 2,
+        },
+        {
+            "stem": "Design a rate limiter that protects an API from being overwhelmed.",
+            "source": "m08_problem",
+            "question_id": None,
+            "concept_id": "rate-limiter",
+            "rubric_round_type": None,
+            "key_points": [{"id": "algo", "statement": "Names an algorithm and its trade-off", "required": True}],
+            "follow_ups": {"1": "Which algorithm, and why?"},
+            "expects": {"1": ["Token bucket or sliding window"]},
+            "hint_ladder": ["Think about where the counters live."],
+            "time_budget_s": 1800,
+            "label": "Design a Rate Limiter",
+            "reference_answer": "Token bucket in a shared store.",
+            "misconceptions": [],
+            "problem_id": "rate-limiter",
+            "level": 2,
+        },
+    )
+
+    def __init__(self) -> None:
+        self.design_text = "No components yet."
+        self.opened: list[tuple[str, str]] = []
+        self.handoffs: list[tuple[str, bool]] = []
+
+    def pick_item(
+        self, *, seed: str, exclude: list[str], level: int | None = None
+    ) -> dict[str, Any] | None:
+        left = [p for p in self.PROBLEMS if p["problem_id"] not in set(exclude)]
+        return dict(left[0]) if left else None
+
+    def open_session(self, problem_id: str, candidate_id: str) -> dict[str, str]:
+        self.opened.append((problem_id, candidate_id))
+        sid = f"design-{len(self.opened)}"
+        return {"session_id": sid, "embed_url": f"http://m08.test/#/s/{sid}?embed=1"}
+
+    def handoff(self, session_id: str, *, score: bool = False) -> dict[str, Any]:
+        self.handoffs.append((session_id, score))
+        body: dict[str, Any] = {
+            "sessionId": session_id,
+            "components": 0 if self.design_text.startswith("No components") else 3,
+            "designText": self.design_text,
+            "sections": {},
+            "evolution": [],
+        }
+        if score:
+            body["evaluation"] = {"total": 62, "max": 100, "summary": "A fixture score."}
+        return body

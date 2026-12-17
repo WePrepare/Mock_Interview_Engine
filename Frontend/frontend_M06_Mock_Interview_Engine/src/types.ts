@@ -19,6 +19,8 @@ export interface TurnView {
    *  it — what a repeat says, and the recogniser's prompt (M11 day 4). */
   question_text?: string | null;
   modality: string;
+  /** What opens beside the panel for this question (`design`: M08's canvas), else null. */
+  workspace?: { kind: string; [key: string]: unknown } | null;
   question_id: string | null;
   question_source: string | null;
   rubric_round_type: string | null;

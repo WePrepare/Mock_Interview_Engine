@@ -82,6 +82,16 @@
       "base_url": "http://127.0.0.1:8122",
       "health_path": "/health",
       "required": false
+    },
+    {
+      "module": "M08",
+      "name": "System Design Canvas",
+      "repo": "https://github.com/WePrepare/System_Design_Canvas",
+      "reason": "system-design rounds: the problem, the canvas the student draws on, and the design handed back as text for the panel to probe",
+      "on_missing": "The system-design round can't run because the design canvas is offline, so that part is left out.",
+      "base_url": "http://127.0.0.1:8108",
+      "health_path": "/api/health",
+      "required": false
     }
   ],
 
