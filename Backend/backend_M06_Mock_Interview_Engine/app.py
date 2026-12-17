@@ -19,6 +19,7 @@ from contextlib import asynccontextmanager
 from ai_core.db import create_all, engine
 from ai_core.modules_meta import ModuleStatus, module_status
 from ai_core.schema_repair import ensure_schema
+from ai_core.signed_identity import install_from_env
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -50,6 +51,10 @@ def _publish(event) -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    # With IDENTITY_SECRET set (the shell's), only the shell's signed X-Identity names
+    # a caller; X-Role and X-Candidate-Id no longer do (FINDINGS B2). A deployment sets
+    # AI_REQUIRE_SIGNED_IDENTITY=1 so a missing secret stops the boot, here, loudly.
+    install_from_env()
     load_keys()
     # §6.7: a persona file missing a parameter, or carrying a line the guard
     # refuses, fails the BOOT — here, loudly — rather than a session later.
