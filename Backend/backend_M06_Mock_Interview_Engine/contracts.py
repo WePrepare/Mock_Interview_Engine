@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from ai_core.versions import VersionStamp
@@ -36,6 +36,9 @@ QuestionSource = Literal[
     # never scored. 2026-10-07.
     "m05_draft",
     "m01_probe",
+    # A problem from M08's bank, asked on its canvas (modality `design`).
+    "m08_problem",
+    "m09_reviewed",
     "local_fallback",
     "template",
     # FR-6.21: the closing asks the student to ask.
@@ -602,6 +605,8 @@ class TurnView(BaseModel):
     #: What a repeat of this question says. See graph._question_to_repeat.
     question_text: str | None = None
     modality: Modality = Modality.verbal
+    #: What opens beside the panel for this question (`design`: M08's canvas). None if spoken.
+    workspace: dict[str, Any] | None = None
     question_id: UUID | None = None
     question_source: QuestionSource | None = None
     rubric_round_type: str | None = None

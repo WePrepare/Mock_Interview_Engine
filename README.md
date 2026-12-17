@@ -4,12 +4,13 @@ The product's front door. Everything else in the platform is an input to this lo
 
 The student drops in a job description. The engine plans a sequence of rounds with a time budget, runs each with a persona, probes every answer until understanding breaks, then exits gracefully. The engineering is mostly about timing, memory and knowing when to stop asking.
 
-| | |
-|---|---|
-| Ports | API 8106 · web 5206 ([PORTS.txt](PORTS.txt)) |
-| Spec | [plan_in_depth/M06_Mock_Interview_Engine.md](plan_in_depth/M06_Mock_Interview_Engine.md) (Revision 2) |
-| Review | [plan_in_depth/M06_REVIEW.md](plan_in_depth/M06_REVIEW.md) |
-| Status | [plan_in_depth/M06_Mock_Interview_Engine_TODO.md](plan_in_depth/M06_Mock_Interview_Engine_TODO.md) |
+```bash
+git clone https://github.com/WePrepare/Mock_Interview_Engine
+cd Mock_Interview_Engine/Backend
+python -m venv .venv && .venv/Scripts/python -m pip install -e ".[dev]"
+.venv/Scripts/python -m pytest          # no network, no API key
+cd .. && start_mock.bat                 # API on :8106
+```
 
 Nothing upstream is needed to boot, test or run a session. [`/v1/deps`](dependencies.txt) says which of M01, M02, M04, M05 and M13 are up, and a session narrows its scope around the ones that are not.
 
@@ -38,6 +39,10 @@ Days 1 to 3 of the 15-day build order. A defend drill runs end to end on the liv
 | Upstreams | Live HTTP adapters for M01, M02, M04, M05 and M13, held to captured contracts by `test_contracts.py` |
 
 147 tests and 19 release gates pass, ruff and `tsc` are clean, and no test opens a socket. Against the live account, a rung reaches the screen in about 2.0 s at p95 (AC-6.4 allows 2.5 s).
+
+## System-design rounds (M08)
+
+A `design` round in the plan is kept when M08 (the System Design Canvas, API 8108) answers its health check, and dropped with a sentence when it does not. The panel asks a problem from M08's bank (`adapters/live.py: LiveSystemDesign`, which holds `M08_INTERVIEWER_TOKEN`), M08's canvas opens above the answer box (`DesignRoom.tsx`, an iframe of M08's embed mode) and stays for the follow-ups, and each answer carries the student's words plus the design as text (`design.ts`, read through `GET /v1/interviews/{id}/design` so M08's key never reaches a browser). Not scored yet: M13 has no system-design rubric. `M08_DESIGN_LEVEL` picks the problem level (default 2).
 
 ## Design decisions worth knowing
 

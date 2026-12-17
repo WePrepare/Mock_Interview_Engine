@@ -107,6 +107,7 @@ import {
   useResume,
   useResumeState,
   useRetry,
+  fetchDesign,
   useSession,
   useSkip,
   useStar,
@@ -125,10 +126,14 @@ import {
   useReveal,
   useWarmBackchannels,
   type HeldTurn,
+  waitBeforeFirstWord,
+  wordTimings,
 } from "../spokenRoom";
 import { LiveCoding } from "@ai/m07";
 
 import { codingBufferId, codingRequestFromTurn, fencedAnswer, isCodingQuestion, problemOf } from "../coding";
+import { designAnswer, designUnavailableAnswer, designWorkspaceOf } from "../design";
+import { DesignRoom } from "./DesignRoom";
 import { useInterviewStream } from "../stream";
 import type { HintOffer, PersonaCard, Session, TurnPart, TurnView } from "../types";
 import { Face } from "../ui/Face";
@@ -210,6 +215,14 @@ function noteFor(asr: AsrResult, full: string, said: string) {
     unsure: unsureRanges(asr, full.length - said.length),
     model: asr.model,
     language: asr.language,
+  };
+}
+
+/** The two timings for M17, each only when it was measured. */
+function timingsFor(silence_ms: number | undefined, words: { word: string; start_ms: number; end_ms: number }[] | undefined) {
+  return {
+    ...(silence_ms !== undefined ? { silence_ms } : {}),
+    ...(words ? { words } : {}),
   };
 }
 
@@ -1517,6 +1530,15 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
   // The microphone stays shut in code mode, as it always has been; the coding
   // room is code mode from the panel's side.
   const codeEntry = codeMode || panelAsksCode;
+
+  // ── System design on the canvas (M08) ──────────────────────────────────────
+  // Like coding, only the panel opens it, by asking a design question; the room M06 opened for it
+  // rides on the turn. Unlike coding it sits ABOVE the answer box and does not replace it: the student
+  // draws and talks, and what is sent is their words plus the design as it stands (`submit` below).
+  const designWorkspace = data?.open_turn_id && !data.in_closing ? designWorkspaceOf(codingTurn) : null;
+  const panelAsksDesign = designWorkspace !== null;
+  const designFetching = useRef(false);
+  const designAttached = useRef(false);
   /** The first line of the question open now — what a star saves. */
   const questionId = useMemo(() => {
     const turns = data?.transcript ?? [];
@@ -1634,6 +1656,10 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
   /** When the student last finished an answer: the interviewer's calibrated
    *  silence (FR-11.10) counts from there, not from when the line landed. */
   const answeredAt = useRef<number | null>(null);
+  /** When the room began listening for this answer: the interviewer's last
+   *  sound, or the question's arrival if it was never spoken. M17's "wait
+   *  before the first word" counts from here. */
+  const listenFrom = useRef<number | null>(null);
 
   // M11 day 3: the mic open while the interviewer speaks, so the student can
   // start any time — and the interviewer stops when they do.
@@ -1813,6 +1839,10 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
       ? {
           ...noteFor(turn.asr, full, turn.text),
           duration_s: whole ? Math.max(0, turn.endedAt - turn.startedAt) / 1000 : null,
+          // For M17 (2026-12-09): the wait before the first word and the word
+          // timings — only when this one turn is the whole answer, so they
+          // describe the text M06 holds. Otherwise not sent, never zero.
+          ...(whole ? timingsFor(waitBeforeFirstWord(listenFrom.current, turn.startedAt), wordTimings(turn.asr.words)) : {}),
         }
       : undefined;
     const audio = turn.audio ? { audio: turn.audio, startedAt: turn.startedAt, endedAt: turn.endedAt } : undefined;
@@ -2035,6 +2065,11 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
   linesNow.current = data?.transcript.filter((turn) => turn.role === "interviewer").length ?? 0;
   const speakingNow = useRef(false);
   speakingNow.current = voice.speakingKey !== null;
+  // Listening begins when the interviewer stops (or the question arrives
+  // unspoken): the clock for M17's wait before the first word.
+  useEffect(() => {
+    if (voice.speakingKey === null) listenFrom.current = nowMs();
+  }, [voice.speakingKey, data?.open_turn_id]);
   useEffect(() => {
     const onVisibility = () => {
       if (document.visibilityState === "hidden") {
@@ -2272,11 +2307,34 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
       model?: string | null;
       language?: string | null;
       duration_s?: number | null;
+      silence_ms?: number | null;
+      words?: { word: string; start_ms: number; end_ms: number }[] | null;
     },
     audio?: { audio: Blob; startedAt: number; endedAt: number },
   ) {
     const typed = (spoken ?? draft).trim();
     if (!typed || !data?.open_turn_id || (spoken === undefined && listening.writing)) return;
+    // A design round: the answer carries the design as it stands, read now so a line drawn a moment
+    // ago is in it. If the canvas cannot be read the answer still goes, and says so.
+    if (panelAsksDesign && !designAttached.current) {
+      if (designFetching.current) return;
+      designFetching.current = true;
+      void fetchDesign(sessionId)
+        .then(
+          (d) => designAnswer(typed, d.design_text),
+          () => designUnavailableAnswer(typed),
+        )
+        .then((full) => {
+          designAttached.current = true;
+          try {
+            submit(full, speechEndedAt, asr, audio);
+          } finally {
+            designAttached.current = false;
+            designFetching.current = false;
+          }
+        });
+      return;
+    }
     // Sent as the microphone left it: M06 asks them to finish it rather
     // than judging half an answer. Anything added since, and it is theirs.
     const cut = cutDraft.current !== null && cutDraft.current === typed;
@@ -2572,7 +2630,7 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
                 text={currentQuestion ?? "Ask anything — the team, the work, what happens next."}
                 asker={askerName}
                 closing={data.in_closing}
-                pinned={!panelAsksCode}
+                pinned={!panelAsksCode && !panelAsksDesign}
               />
             </div>
           )}
@@ -2630,6 +2688,11 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
             <p className="mt-4 text-2xs text-ink-faint" role="status">
               {data.plan_notes[data.plan_notes.length - 1]}
             </p>
+          )}
+
+          {designWorkspace && (data.status === "live" || data.status === "paused") && (
+            // M08's canvas, above the answer box and not instead of it: draw and talk, then send both.
+            <DesignRoom key={designWorkspace.session_id} workspace={designWorkspace} title={codingSegment?.title || "System design"} />
           )}
 
           {data.status === "live" && data.retry_offered ? (

@@ -61,6 +61,7 @@ from .contracts import (
     PHASE1_MODALITIES,
     HintOffer,
     InterviewPlan,
+    Modality,
     Move,
     PlannedSegment,
     SessionKind,
@@ -666,7 +667,7 @@ class Engine:
 
     def _bootstrap(self, row: InterviewSession, state: SessionState) -> str:
         """Spec §6.1 steps 3–4, for what exists by day 2. Each part optional."""
-        if state.kind == SessionKind.drill.value:
+        if state.kind == SessionKind.drill.value or row.source_module == "M09":
             return ""
         already_planned = state.plan is not None
         up = self.upstreams
@@ -816,6 +817,7 @@ class Engine:
                 coverage=coverage,
                 requirements={str(r.get("id")): r for r in requirements if r.get("id")},
                 available_round_types=round_types,
+                design_available=self.upstreams.available("M08"),
                 claims=self._claims(row, state),
                 hint_penalty=self._hint_penalty(rubrics, round_types),
                 focus_concepts=tuple(state.focus_concepts),
@@ -825,9 +827,7 @@ class Engine:
                 studied_concepts=studied,
                 resume_included=state.include_resume or resume_only,
                 resume_id=state.resume_id,
-                recent_personas=store.recent_panelists(
-                    self.db, row.candidate_id, exclude=row.id
-                ),
+                recent_personas=store.recent_panelists(self.db, row.candidate_id, exclude=row.id),
                 resume_only=resume_only,
                 revisit=tuple(r.get("item") or {} for r in state.revisit),
                 blueprint=blueprint,
@@ -1287,6 +1287,8 @@ class Engine:
             text=text,
             spoken=asr is not None,
             duration_ms=round(asr["duration_s"] * 1000) if asr and asr.get("duration_s") else None,
+            silence_ms=(asr or {}).get("silence_ms"),
+            words=(asr or {}).get("words"),
             question=asked.text,
         )
         try:
@@ -1342,8 +1344,9 @@ class Engine:
             "question_turn_id": str(question_turn_id),
             "completion_reason": "submit",
             "modality": "verbal",
-            # M11's recogniser: how sure, and which words were not.
-            **({"asr": asr} if asr else {}),
+            # M11's recogniser: how sure, and which words were not. The word
+            # timings are M17's, not the record's: up to 5000 of them per answer.
+            **({"asr": {k: v for k, v in asr.items() if k != "words"}} if asr else {}),
         }
 
     def prefill(
@@ -1797,7 +1800,7 @@ class Engine:
         (keyed by the question's first answer), so ending a session just
         after a question closed writes nothing twice. Written before anything
         is sent, so a crash costs a delay and not a score."""
-        if question_turn_id is None:
+        if question_turn_id is None or row.source_module == "M09":
             return
         state = self.state(row.id)
         question, _asked, answered = outbox.thread_of(state, question_turn_id)
@@ -2066,7 +2069,8 @@ class Engine:
                 # an answer (Trap 10).
                 "deliberately_false": bool(move and move.kind == "steelman")
                 or _restates_a_steelman(state, move),
-                "modality": "verbal",
+                "modality": item.modality,
+                "workspace": item.workspace,
                 "new_question": result.new_question,
                 "item": to_dict(item),
                 "utterance_source": utterance.source,
@@ -2211,9 +2215,14 @@ class Engine:
             raise InvalidTransition("That question has already moved on.")
         asked = state.turn(state.open_turn_id)
         question = state.open_question_turn()
-        if asked is None or question is None or "closing" in (
-            asked.question_source,
-            question.question_source,
+        if (
+            asked is None
+            or question is None
+            or "closing"
+            in (
+                asked.question_source,
+                question.question_source,
+            )
         ):
             raise InvalidTransition("This part is for your questions — there's nothing to skip.")
         follow_up = state.ladder is not None and state.ladder.depth > 0
@@ -2619,7 +2628,7 @@ class Engine:
         `time_overrun` before anything else). Two changes at one crossing is
         two live notes at once and a plan that wanders (Trap 4).
         """
-        if self._changed_this_step:
+        if self._changed_this_step or row.source_module == "M09":
             return state
         found = replan.evaluate(
             state, self._log_with(row, pending), leaving, now, self._concept_lookup()
@@ -2700,6 +2709,8 @@ class Engine:
         round that is about to give way to the closing would be the
         interviewer contradicting itself in one breath.
         """
+        if row.source_module == "M09":
+            return state
         closing_due = pacing.read(state, now).closing_due
         for mark in pacing.warnings_due(state, now):
             payload: dict = {"at": mark}
@@ -2804,9 +2815,7 @@ class Engine:
         if state.closing_asked > 0:
             return Selected(None, empty_reason="plan_complete", bridge=bridge)
         item = Item(stem="", source="closing", concept_id="closing", label="Your questions")
-        return Selected(
-            item, {"reason": "closing"}, bridge=bridge, persona=arriving_speaker(state)
-        )
+        return Selected(item, {"reason": "closing"}, bridge=bridge, persona=arriving_speaker(state))
 
     def _round_type(self, state: SessionState) -> str:
         """The plan's answer, because the plan already asked M05 at plan time.
@@ -2957,14 +2966,70 @@ class Engine:
         )
         return True, state, state.pending_bridge
 
+    def _select_a_design(self, row: InterviewSession, state: SessionState) -> Selected:
+        """A system-design question: a problem from M08's bank, opened on its canvas.
+
+        The panel asks the problem; the canvas appears beside it and stays for the follow-ups
+        (`workspace` rides on every turn of the question). One design problem per segment, and
+        never one this interview already used. M08 down at this moment narrows the session
+        (the round ends with the sentence), it does not end it.
+        """
+        up = self.upstreams
+        if not up.available("M08"):
+            return Selected(
+                None,
+                degraded={"M08": up.on_missing("M08")},
+                empty_reason="design_unavailable",
+            )
+        used = {
+            str((t.workspace or {}).get("problem_id"))
+            for t in state.transcript
+            if t.role == "interviewer" and t.workspace
+        }
+        try:
+            picked = up.m08.pick_item(seed=str(row.id), exclude=sorted(used))
+            if picked is None:
+                return Selected(None, empty_reason="bank_exhausted")
+            opened = up.m08.open_session(str(picked["problem_id"]), str(row.candidate_id))
+        except UpstreamUnavailable as exc:
+            log.info("M06: M08 could not open a design round for %s: %s", row.id, exc)
+            return Selected(
+                None,
+                degraded={"M08": up.on_missing("M08")},
+                empty_reason="design_unavailable",
+            )
+        item = from_dict(
+            {
+                **picked,
+                "modality": "design",
+                "workspace": {
+                    "kind": "design",
+                    "problem_id": picked["problem_id"],
+                    "session_id": opened["session_id"],
+                    "embed_url": opened["embed_url"],
+                },
+            }
+        )
+        return Selected(item, {"reason": "m08_design", "problem_id": picked["problem_id"]})
+
     def _select_from_bank(
         self, row: InterviewSession, state: SessionState, now: datetime
     ) -> Selected:
         segment = self.segment(state)
+        if row.source_module == "M09" and segment is not None:
+            asked = {turn.question_id for turn in state.transcript if turn.role == "interviewer"}
+            for entry in state.revisit:
+                if entry["segment"] == segment.index:
+                    item = from_dict(entry["item"])
+                    if item.question_id not in asked:
+                        return Selected(item, {"reason": "m09_reviewed"})
+            return Selected(None, empty_reason="plan_complete")
         if segment is not None and segment.kind == "closing":
             return self._closing_item(state, None)
         if segment is not None and segment.kind == "project":
             return self._select_a_claim(state)
+        if segment is not None and segment.modality == Modality.design:
+            return self._select_a_design(row, state)
         if segment is not None and segment.source == "revisit":
             return self._select_a_revisit(state)
         if segment is not None and segment.kind == "warmup" and state.track == planner.RESUME_TRACK:

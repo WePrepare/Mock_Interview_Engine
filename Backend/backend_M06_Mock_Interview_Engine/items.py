@@ -73,6 +73,12 @@ class Item:
     parts: tuple[Part, ...] = ()
     #: The full stem as authored, when `stem` is only its first part.
     full_stem: str = ""
+    #: How this question is answered. `verbal` is conversation; `design` puts M08's
+    #: canvas beside the panel for as long as the question and its follow-ups last.
+    modality: str = "verbal"
+    #: What the screen needs to open that workspace (`design`: the embeddable canvas URL
+    #: and M08's session id). None for a spoken question.
+    workspace: dict[str, Any] | None = None
 
     @property
     def answer_key(self) -> list[str]:
@@ -250,6 +256,8 @@ def to_dict(item: Item) -> dict[str, Any]:
             for p in item.parts
         ],
         "full_stem": item.full_stem,
+        "modality": item.modality,
+        "workspace": item.workspace,
     }
 
 
@@ -277,6 +285,8 @@ def from_dict(data: dict[str, Any]) -> Item:
             for p in data.get("parts") or []
         ),
         full_stem=str(data.get("full_stem") or ""),
+        modality=str(data.get("modality") or "verbal"),
+        workspace=data.get("workspace") or None,
     )
 
 

@@ -1,6 +1,6 @@
 ===============================================================================
   M06 — MOCK INTERVIEW ENGINE · DEPENDENCIES
-  Repo: https://github.com/MNEMOS-PREP/Mock_Interview_Engine
+  Repo: https://github.com/WePrepare/Mock_Interview_Engine
   Spec: plan_in_depth/M06_Mock_Interview_Engine.md   (Revision 2)
   Last updated: 2026-09-16
 ===============================================================================

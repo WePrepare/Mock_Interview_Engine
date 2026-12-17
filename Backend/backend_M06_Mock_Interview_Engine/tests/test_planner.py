@@ -195,7 +195,7 @@ def test_a_round_measured_only_behaviourally_is_a_behavioural_segment():
 
 @pytest.mark.gate
 def test_a_design_round_is_dropped_and_owed_to_m02_as_skipped():
-    """M08's canvas does not exist. Serving a design round as conversation would
+    """With M08's canvas unreachable. Serving a design round as conversation would
     tell a student they had one; dropping it silently would leave M02's ledger
     believing those requirements are still coming."""
     plan = planner.assemble(
@@ -220,7 +220,7 @@ def test_a_design_round_is_dropped_and_owed_to_m02_as_skipped():
     )
     dropped = [s for s in plan.segments if s.dropped_reason is not None]
     assert len(dropped) == 1
-    assert "design round isn't built yet" in dropped[0].dropped_reason
+    assert "system-design canvas isn't reachable" in dropped[0].dropped_reason
 
     # It keeps its place in the plan, with its reason — the preview shows the
     # before as well as the after.
@@ -514,6 +514,51 @@ def test_a_focus_m05_says_nothing_about_keeps_every_track():
     assert part.concepts_only
 
 
+# ── a posting's parts, where the posting's concepts are (2026-12-05) ─────
+
+POSTING_TRACKS = {
+    "ai_apps_verbal": {
+        "round_type": "ai_apps_verbal",
+        "concept_ids": ["concept:retrieval_augmented_generation", "concept:embeddings"],
+    },
+    "dbms_verbal": {
+        "round_type": "dbms_verbal",
+        "concept_ids": ["concept:sql_queries", "concept:joins", "concept:indexing"],
+    },
+    "dsa_verbal": {"round_type": "dsa_verbal", "concept_ids": ["concept:arrays"]},
+}
+
+
+def posting(**overrides) -> InterviewPlan:
+    return planner.assemble(
+        inputs(available_round_types=tuple(POSTING_TRACKS), tracks=POSTING_TRACKS, **overrides)
+    )
+
+
+def test_a_postings_part_is_asked_under_the_tracks_that_hold_its_concepts():
+    """A backend posting's SQL part was planned under every available track
+    and asked under the first alphabetically, ai_apps_verbal: the student
+    heard about RAG bots, never scored (2026-12-05, Deployment_Analysis's
+    journey test). As a focus is (2026-10-22)."""
+    sql = next(s for s in posting().segments if s.title == "SQL")
+    assert sql.concept_ids == ["concept:sql_queries", "concept:joins"]
+    assert sql.rubric_round_types == ["dbms_verbal"]
+
+
+def test_the_warm_up_is_asked_where_the_interview_goes_first():
+    """The same journey opened on classifying support tickets."""
+    warmup = next(s for s in posting().segments if s.kind == "warmup")
+    assert warmup.rubric_round_types == ["dbms_verbal"]
+
+
+def test_a_posting_m05_says_nothing_about_keeps_every_track():
+    """No track contents from M05: every available track, as before."""
+    plan = planner.assemble(inputs(available_round_types=("ai_apps_verbal", "dbms_verbal")))
+    sql = next(s for s in plan.segments if s.title == "SQL")
+    warmup = next(s for s in plan.segments if s.kind == "warmup")
+    assert sql.rubric_round_types == warmup.rubric_round_types == ["ai_apps_verbal", "dbms_verbal"]
+
+
 # ── a mixed interview from the student's courses (2026-10-13) ──────────────
 
 COURSE_TRACKS = {
@@ -612,3 +657,35 @@ def test_a_focus_no_track_asks_about_is_left_out_and_says_why():
     part = next(s for s in plan.segments if s.title == "Focus: Led a team of 4")
     assert part.dropped_reason == planner.FOCUS_UNSERVED
     assert part.question_budget == 0
+
+
+def _design_and_verbal():
+    return coverage(
+        rounds=[
+            {"round_type": "design", "minutes": 24.0, "question_count": 2,
+             "requirement_ids": ["R-3"]},
+            {"round_type": "verbal", "minutes": 14.0, "question_count": 4,
+             "requirement_ids": ["R-1"]},
+        ]
+    )
+
+
+def test_a_design_round_is_kept_when_the_canvas_is_reachable():
+    plan = planner.assemble(inputs(coverage=_design_and_verbal(), design_available=True))
+    design = [s for s in plan.segments if s.modality.value == "design"]
+    assert len(design) == 1
+    assert design[0].dropped_reason is None
+    assert design[0].minutes == 24.0
+    assert not [s for s in plan.segments if s.dropped_reason]
+
+
+def test_a_design_round_does_not_need_the_question_bank():
+    """Its questions come from M08, so M05 having no round types must not drop it."""
+    plan = planner.assemble(
+        inputs(coverage=_design_and_verbal(), design_available=True, available_round_types=())
+    )
+    design = next(s for s in plan.segments if s.modality.value == "design")
+    assert design.dropped_reason is None
+    # the spoken round still needs M05, and says so
+    verbal = next(s for s in plan.segments if s.requirement_ids == ["R-1"])
+    assert verbal.dropped_reason is not None

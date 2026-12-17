@@ -87,7 +87,7 @@ function summaryText(data: SessionReport): string {
     lines.push(`${i + 1}. ${q.question}`);
     lines.push(`   ${q.status_label ?? "Not marked"}${topicName(q) ? ` · ${topicName(q)}` : ""}`);
   });
-  lines.push("", "Practised on AI Interviewer.");
+  lines.push("", "Practised on WePrepare.");
   return lines.join("\n");
 }
 

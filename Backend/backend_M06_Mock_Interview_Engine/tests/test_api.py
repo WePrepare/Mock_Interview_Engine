@@ -31,13 +31,61 @@ def test_deps_names_every_upstream_and_requires_none(client, monkeypatch):
     registry.clear_cache()
     rows = client.get("/v1/deps").json()
     # M22 since 2026-11-12: goal interviews read their blueprint from it.
-    assert {r["module_id"] for r in rows} == {"M01", "M02", "M04", "M05", "M13", "M22"}
+    assert {r["module_id"] for r in rows} == {"M01", "M02", "M04", "M05", "M08", "M13", "M22"}
     assert not any(r["required"] for r in rows)
     assert all(r["on_missing"] for r in rows)
     registry.clear_cache()
 
 
 # ── lifecycle ────────────────────────────────────────────────────────────
+
+
+def test_m09_reviewed_viva_runs_on_the_interview_engine(
+    client, as_student, candidate_id, monkeypatch
+):
+    monkeypatch.setenv("M09_M06_SERVICE_KEY", "test-connection-key")
+    subjects = ["Project", "Fundamentals", "Design", "Paper", "Current AI", "Lab fit"]
+    ids = [str(uuid.uuid4()) for subject in subjects]
+    payload = {
+        "candidate_id": str(candidate_id),
+        "rounds": [
+            {
+                "title": subject,
+                "minutes": 5,
+                "questions": [{"id": question_id, "stem": f"Explain your approach to {subject}."}],
+            }
+            for subject, question_id in zip(subjects, ids, strict=True)
+        ],
+    }
+    assert client.post("/v1/ai-vivas", json=payload, headers=as_student).status_code == 403
+    trusted = {**as_student, "X-M09-Service-Key": "test-connection-key"}
+    created = client.post("/v1/ai-vivas", json=payload, headers=trusted)
+    assert created.status_code == 201, created.text
+    session_id = created.json()["id"]
+    path = f"/v1/interviews/{session_id}"
+    live = client.post(path + "/start", headers=as_student).json()
+    for _ in range(50):
+        if live["status"] == "ended":
+            break
+        moved = client.post(
+            path + "/answer",
+            headers=as_student,
+            json={
+                "question_turn_id": live["open_turn_id"],
+                "text": "I would compare two baselines on a held-out dataset.",
+            },
+        )
+        assert moved.status_code == 200, moved.text
+        live = moved.json()
+    assert live["status"] == "ended"
+    asked = list(
+        dict.fromkeys(
+            t["question_id"] for t in live["transcript"] if t["question_source"] == "m09_reviewed"
+        )
+    )
+    assert asked == ids
+    assert client.delete(f"/v1/ai-vivas/{session_id}", headers=trusted).status_code == 204
+    assert client.get(path, headers=as_student).status_code == 404
 
 
 def test_create_start_pause_resume_end(client, as_student):
