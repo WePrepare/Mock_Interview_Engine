@@ -8,7 +8,7 @@ import tailwindcss from "@tailwindcss/vite";
 const here = dirname(fileURLToPath(import.meta.url));
 /** M07 — Live Coding, mounted from source like every module the shell mounts: the coding workspace
  *  that takes the answer box's place when the panel asks for code (see src/coding.ts). */
-const M07_SRC = resolve(here, "../../../Live_Coding/Frontend/frontend_M07_Live_Coding/src/index.ts");
+const M07_SRC = resolve(here, "../../../Live_Coding/ui/src/index.ts");
 
 /**
  * M06 — Mock Interview Engine, on its reserved port 5206 (PORTS.txt).

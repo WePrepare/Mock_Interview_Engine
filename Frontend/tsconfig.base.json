@@ -11,13 +11,19 @@
     "isolatedModules": true,
     "moduleDetection": "force",
     "noEmit": true,
+    // M07's source, which M06 mounts, imports its own files with the extension.
+    "allowImportingTsExtensions": true,
     "jsx": "react-jsx",
 
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "verbatimModuleSyntax": true
+    "verbatimModuleSyntax": true,
+
+    // M07's coding workspace, mounted from source beside this repo (see src/coding.ts).
+    // Here and not in the package's tsconfig: `npm run typecheck` reads only this file.
+    "paths": { "@ai/m07": ["../../Live_Coding/ui/src/index.ts"] }
   },
   "include": ["frontend_*/src"]
 }

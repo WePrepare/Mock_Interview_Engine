@@ -1,9 +1,4 @@
 {
   "extends": "../tsconfig.base.json",
-  "compilerOptions": {
-    "paths": {
-      "@ai/m07": ["../../../Live_Coding/Frontend/frontend_M07_Live_Coding/src/index.ts"]
-    }
-  },
   "include": ["src"]
 }
