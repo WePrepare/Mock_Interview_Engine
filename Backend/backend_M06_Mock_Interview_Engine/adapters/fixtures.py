@@ -573,8 +573,8 @@ class FixtureSystemDesign:
             "concept_id": "url-shortener",
             "rubric_round_type": None,
             "key_points": [
-                {"id": "ids", "statement": "Unique short codes without collisions", "required": True},
-                {"id": "cache", "statement": "Caches the read-heavy redirect path", "required": False},
+                {"id": "ids", "statement": "Unique short codes, no collisions", "required": True},
+                {"id": "cache", "statement": "Caches the read-heavy redirect", "required": False},
             ],
             "follow_ups": {
                 "1": "How do you generate the short code?",
@@ -600,7 +600,9 @@ class FixtureSystemDesign:
             "question_id": None,
             "concept_id": "rate-limiter",
             "rubric_round_type": None,
-            "key_points": [{"id": "algo", "statement": "Names an algorithm and its trade-off", "required": True}],
+            "key_points": [
+                {"id": "algo", "statement": "Names an algorithm + trade-off", "required": True}
+            ],
             "follow_ups": {"1": "Which algorithm, and why?"},
             "expects": {"1": ["Token bucket or sliding window"]},
             "hint_ladder": ["Think about where the counters live."],

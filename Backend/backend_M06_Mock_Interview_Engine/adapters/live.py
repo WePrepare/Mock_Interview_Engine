@@ -377,7 +377,8 @@ class LiveSystemDesign:
 
     def __init__(self, base_url: str):
         token = os.environ.get("M08_INTERVIEWER_TOKEN", "")
-        self.http = JSONClient("M08", base_url, headers={"Authorization": f"Bearer {token}"} if token else {})
+        auth = {"Authorization": f"Bearer {token}"} if token else {}
+        self.http = JSONClient("M08", base_url, headers=auth)
         self.level = int(os.environ.get("M08_DESIGN_LEVEL") or self.DEFAULT_LEVEL)
 
     def pick_item(

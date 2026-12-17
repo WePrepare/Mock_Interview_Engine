@@ -1,15 +1,14 @@
 """A system-design round (M08), through the whole engine.
 
-The panel asks the problem, M08's canvas opens beside it, and the canvas stays for the follow-ups. M08
-is the in-process fixture: nothing here opens a socket. What the student has drawn comes back as text
-through `/v1/interviews/{id}/design`, so M08's interviewer key never reaches a browser.
+The panel asks the problem, M08's canvas opens beside it, and the canvas stays for the
+follow-ups. M08 is the in-process fixture: nothing here opens a socket. What the student has
+drawn comes back as text through `/v1/interviews/{id}/design`, so M08's interviewer key never
+reaches a browser.
 """
 
 from __future__ import annotations
 
 import uuid
-
-import pytest
 
 from backend_M06_Mock_Interview_Engine import adapters, store
 from backend_M06_Mock_Interview_Engine.adapters import UpstreamUnavailable
@@ -27,14 +26,21 @@ ANSWER = "I would use a hash map for constant time lookups."
 def start(db, **upstream_overrides):
     """A session planned as warm-up, one design round, closing; started."""
     cov = coverage(
-        rounds=[{"round_type": "design", "minutes": 24.0, "question_count": 2, "requirement_ids": ["R-3"]}]
+        rounds=[
+            {"round_type": "design", "minutes": 24.0, "question_count": 2,
+             "requirement_ids": ["R-3"]}
+        ]
     )
     m02 = FixtureCoveragePlanner(plan=cov, requirements=list(REQUIREMENTS.values()))
-    ups = adapters.fixture_upstreams(m02=m02, m05=BankQuestions(), m01=NoClaims(), **upstream_overrides)
+    ups = adapters.fixture_upstreams(
+        m02=m02, m05=BankQuestions(), m01=NoClaims(), **upstream_overrides
+    )
     llm = StubLLM([verdict(category="correct", correct_points=["ok"])] * 12, probe="Why?")
     engine = Engine(db=db, upstreams=ups, llm=llm, thetas=ThetaCache())
     candidate = uuid.uuid4()
-    row, _ = store.create_session(db, candidate_id=candidate, kind="mock", mode="mock", minutes=45, jd_id=JD)
+    row, _ = store.create_session(
+        db, candidate_id=candidate, kind="mock", mode="mock", minutes=45, jd_id=JD
+    )
     engine.start(row.id)
     return engine, row, ups, candidate
 
@@ -59,7 +65,8 @@ def answer_until(engine, row, predicate, limit=12):
 def test_the_plan_keeps_the_design_round_when_the_canvas_is_up(db):
     engine, row, _, _ = start(db)
     segments = engine.state(row.id).plan.segments
-    assert [s.modality.value for s in segments if s.dropped_reason is None] == ["verbal", "design", "verbal"]
+    kept = [s.modality.value for s in segments if s.dropped_reason is None]
+    assert kept == ["verbal", "design", "verbal"]
 
 
 def test_the_design_question_opens_the_canvas_with_the_problem(db):
@@ -121,7 +128,12 @@ def test_the_item_round_trips_with_its_workspace():
         {
             **adapters.fixtures.FixtureSystemDesign.PROBLEMS[0],
             "modality": "design",
-            "workspace": {"kind": "design", "session_id": "s1", "embed_url": "http://x/#/s/s1?embed=1", "problem_id": "url-shortener"},
+            "workspace": {
+                "kind": "design",
+                "session_id": "s1",
+                "embed_url": "http://x/#/s/s1?embed=1",
+                "problem_id": "url-shortener",
+            },
         }
     )
     again = from_dict(to_dict(item))

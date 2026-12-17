@@ -19,6 +19,7 @@ from contextlib import asynccontextmanager
 from ai_core.db import create_all, engine
 from ai_core.modules_meta import ModuleStatus, module_status
 from ai_core.schema_repair import ensure_schema
+from ai_core.signed_identity import install_from_env
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -50,6 +51,10 @@ def _publish(event) -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    # With IDENTITY_SECRET set (the shell's), only the shell's signed X-Identity names
+    # a caller; X-Role and X-Candidate-Id no longer do (FINDINGS B2). A deployment sets
+    # AI_REQUIRE_SIGNED_IDENTITY=1 so a missing secret stops the boot, here, loudly.
+    install_from_env()
     load_keys()
     # §6.7: a persona file missing a parameter, or carrying a line the guard
     # refuses, fails the BOOT — here, loudly — rather than a session later.
@@ -71,9 +76,14 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="M06 — Mock Interview Engine", version="0.1.0", lifespan=lifespan)
 
+#: Loopback origins only. Browsers reach this API through a same-origin proxy
+#: (the platform shell, or this module's own Vite dev server), so CORS is never
+#: what lets the product work. Open to every origin ("*") with the identity
+#: headers allowed, any website a student had open could call this API on
+#: their machine and claim to be anyone (Deployment_Analysis FINDINGS B4).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],

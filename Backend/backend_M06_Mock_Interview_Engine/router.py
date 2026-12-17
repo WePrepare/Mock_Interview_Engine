@@ -13,10 +13,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import queue
 import uuid
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timedelta
+from hmac import compare_digest
 from typing import Annotated
 
 from ai_core.db import engine as db_engine
@@ -25,12 +27,23 @@ from ai_core.dependencies import DependencyStatus
 from ai_core.guard import require_role
 from ai_core.identity import Principal, Role
 from ai_core.timeutil import utcnow
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
+from ai_core.versions import VersionStamp
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
+from sqlalchemy import delete
 from sqlmodel import Session, select
 
-from . import degrade, memory, notes_writer, outbox, planner, presence, qbank, store
+from . import degrade, memory, models, notes_writer, outbox, planner, presence, qbank, store
 from . import items as items_module
 from . import report as report_module
 from .access import enforce_access, require_candidate
@@ -41,6 +54,7 @@ from .contracts import (
     HintOffer,
     InterviewPlan,
     Mode,
+    PlannedSegment,
     SessionFlags,
     SessionKind,
     SessionStatus,
@@ -184,6 +198,14 @@ class DrillCreated(BaseModel):
     url: str
 
 
+class AsrWord(BaseModel):
+    """One word M11 heard, with when (M11's `ASRResult.words`)."""
+
+    word: str = Field(max_length=80)
+    start_ms: int = Field(ge=0, le=7_200_000)
+    end_ms: int = Field(ge=0, le=7_200_000)
+
+
 class AsrNote(BaseModel):
     """A spoken answer, as M11's recogniser heard it (FR-11.15, FR-11.16)."""
 
@@ -199,6 +221,13 @@ class AsrNote(BaseModel):
     #: How long they spoke, seconds (2026-10-22) — for pace only
     #: (`delivery.py`); absent when the room cannot say.
     duration_s: float | None = Field(default=None, ge=0.0, le=900.0)
+    #: The wait before the first word, ms: the question's end (or when the
+    #: room began listening) to the student's first word. Passed to M17 only;
+    #: absent when the room cannot say — never read as zero.
+    silence_ms: int | None = Field(default=None, ge=0, le=1_800_000)
+    #: M11's word timings, passed to M17 so it can mark long pauses. Absent
+    #: for typed answers and when the recogniser gave none.
+    words: list[AsrWord] | None = Field(default=None, max_length=5000)
 
 
 class AnswerIn(BaseModel):
@@ -517,9 +546,7 @@ def cohort_stats(db: Session = Depends(get_session)) -> CohortOut:
     rows = db.exec(
         select(InterviewSession.candidate_id).where(InterviewSession.started_at >= since)  # type: ignore[operator]
     ).all()
-    return CohortOut(
-        interviews_this_week=len(rows), students_this_week=len(set(rows)), since=since
-    )
+    return CohortOut(interviews_this_week=len(rows), students_this_week=len(set(rows)), since=since)
 
 
 @router.get(
@@ -972,6 +999,120 @@ def create_drill(
 # ─────────────────────────────────────────────────────────────────────────
 
 
+class VivaQuestion(BaseModel):
+    id: uuid.UUID
+    stem: str = Field(min_length=1, max_length=4000)
+    hints: list[str] = Field(default_factory=list, max_length=1)
+
+
+class VivaRound(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    minutes: int = Field(ge=1, le=45)
+    questions: list[VivaQuestion] = Field(min_length=1, max_length=12)
+
+
+class VivaCreate(BaseModel):
+    candidate_id: uuid.UUID
+    rounds: list[VivaRound] = Field(min_length=1, max_length=6)
+
+
+def require_m09_service(x_m09_service_key: str = Header(default="")) -> None:
+    key = os.environ.get("M09_M06_SERVICE_KEY")
+    if not key or not compare_digest(key.encode(), x_m09_service_key.encode()):
+        raise HTTPException(403, "M09 service credentials required.")
+
+
+@router.post(
+    "/ai-vivas",
+    response_model=SessionOut,
+    status_code=201,
+    dependencies=[Depends(require_m09_service)],
+)
+def create_viva(
+    body: VivaCreate,
+    principal: Principal | None = Depends(enforce_access),
+    engine: Engine = Depends(get_engine),
+) -> SessionOut:
+    require_candidate(principal, body.candidate_id)
+    minutes = sum(segment.minutes for segment in body.rounds)
+    ids = [q.id for segment in body.rounds for q in segment.questions]
+    if minutes not in {15, 30, 45} or len(ids) != len(set(ids)):
+        raise HTTPException(422, "Invalid viva duration or duplicate questions.")
+    entries = [
+        {
+            "segment": i,
+            "item": items_module.to_dict(
+                items_module.Item(
+                    stem=q.stem,
+                    source="m09_reviewed",
+                    question_id=q.id,
+                    hint_ladder=tuple(q.hints),
+                )
+            ),
+        }
+        for i, segment in enumerate(body.rounds)
+        for q in segment.questions
+    ]
+    try:
+        row, _ = store.create_session(
+            engine.db,
+            candidate_id=body.candidate_id,
+            kind=SessionKind.mock.value,
+            mode="mock",
+            minutes=minutes,
+            source_module="M09",
+            revisit=entries,
+        )
+    except store.LiveSessionExists as exc:
+        raise _live_conflict(exc) from exc
+    plan = InterviewPlan(
+        id=uuid.uuid4(),
+        session_id=row.id,
+        mode="mock",
+        total_minutes=minutes,
+        segments=[
+            PlannedSegment(
+                index=i,
+                kind="technical",
+                title=segment.title,
+                persona_id="friendly_recruiter",
+                minutes=segment.minutes,
+                question_budget=len(segment.questions),
+            )
+            for i, segment in enumerate(body.rounds)
+        ],
+        versions=VersionStamp(prompt_version="m09-viva-v1"),
+    )
+    store.record(
+        engine.db, row, "plan.set", step="plan", payload={"plan": plan.model_dump(mode="json")}
+    )
+    return session_out(engine.state(row.id))
+
+
+@router.delete(
+    "/ai-vivas/{session_id}", status_code=204, dependencies=[Depends(require_m09_service)]
+)
+def erase_viva(session_id: uuid.UUID, db: Session = Depends(get_session)) -> Response:
+    row = db.get(InterviewSession, session_id)
+    if row is None or row.source_module != "M09":
+        return Response(status_code=204)
+    for model in (
+        models.SessionEvent,
+        models.Checkpoint,
+        models.TurnRecord,
+        models.LLMCall,
+        models.EvaluationOutbox,
+        models.ArtifactOutbox,
+        models.LedgerOutbox,
+        models.QuestionAttempt,
+        models.QuestionWriteup,
+    ):
+        db.execute(delete(model).where(model.session_id == session_id))
+    db.delete(row)
+    db.commit()
+    return Response(status_code=204)
+
+
 @router.get("/interviews/{session_id}", response_model=SessionOut)
 def read_session(session_id: uuid.UUID, db: Session = Depends(get_session)) -> SessionOut:
     _row_or_404(db, session_id)
@@ -993,10 +1134,12 @@ def design_so_far(
     _row_or_404(db, session_id)
     state = store.load_state(db, session_id)
     asked = [
-        t for t in state.transcript if t.role == "interviewer" and (t.workspace or {}).get("kind") == "design"
+        t
+        for t in state.transcript
+        if t.role == "interviewer" and (t.workspace or {}).get("kind") == "design"
     ]
     if not asked:
-        raise HTTPException(status_code=404, detail="No design round has been opened in this interview.")
+        raise HTTPException(status_code=404, detail="No design round was opened in this interview.")
     design_session = str((asked[-1].workspace or {})["session_id"])
     try:
         handoff = upstreams.m08.handoff(design_session)
@@ -1417,9 +1560,7 @@ def pause_session(session_id: uuid.UUID, db: Session = Depends(get_session)) -> 
     # session recorded before pauses were counted replays the same.
     n = state.flags.pauses_used + 1
     try:
-        recorded = store.record(
-            db, row, "session.paused", step="pause" if n == 1 else f"pause:{n}"
-        )
+        recorded = store.record(db, row, "session.paused", step="pause" if n == 1 else f"pause:{n}")
     except (InvalidTransition, store.ConcurrentWrite) as exc:
         raise _conflict(exc) from exc
     return session_out(recorded.state)

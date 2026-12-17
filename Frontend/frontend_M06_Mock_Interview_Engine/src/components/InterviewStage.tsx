@@ -126,6 +126,8 @@ import {
   useReveal,
   useWarmBackchannels,
   type HeldTurn,
+  waitBeforeFirstWord,
+  wordTimings,
 } from "../spokenRoom";
 import { LiveCoding } from "@ai/m07";
 
@@ -213,6 +215,14 @@ function noteFor(asr: AsrResult, full: string, said: string) {
     unsure: unsureRanges(asr, full.length - said.length),
     model: asr.model,
     language: asr.language,
+  };
+}
+
+/** The two timings for M17, each only when it was measured. */
+function timingsFor(silence_ms: number | undefined, words: { word: string; start_ms: number; end_ms: number }[] | undefined) {
+  return {
+    ...(silence_ms !== undefined ? { silence_ms } : {}),
+    ...(words ? { words } : {}),
   };
 }
 
@@ -1646,6 +1656,10 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
   /** When the student last finished an answer: the interviewer's calibrated
    *  silence (FR-11.10) counts from there, not from when the line landed. */
   const answeredAt = useRef<number | null>(null);
+  /** When the room began listening for this answer: the interviewer's last
+   *  sound, or the question's arrival if it was never spoken. M17's "wait
+   *  before the first word" counts from here. */
+  const listenFrom = useRef<number | null>(null);
 
   // M11 day 3: the mic open while the interviewer speaks, so the student can
   // start any time — and the interviewer stops when they do.
@@ -1825,6 +1839,10 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
       ? {
           ...noteFor(turn.asr, full, turn.text),
           duration_s: whole ? Math.max(0, turn.endedAt - turn.startedAt) / 1000 : null,
+          // For M17 (2026-12-09): the wait before the first word and the word
+          // timings — only when this one turn is the whole answer, so they
+          // describe the text M06 holds. Otherwise not sent, never zero.
+          ...(whole ? timingsFor(waitBeforeFirstWord(listenFrom.current, turn.startedAt), wordTimings(turn.asr.words)) : {}),
         }
       : undefined;
     const audio = turn.audio ? { audio: turn.audio, startedAt: turn.startedAt, endedAt: turn.endedAt } : undefined;
@@ -2047,6 +2065,11 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
   linesNow.current = data?.transcript.filter((turn) => turn.role === "interviewer").length ?? 0;
   const speakingNow = useRef(false);
   speakingNow.current = voice.speakingKey !== null;
+  // Listening begins when the interviewer stops (or the question arrives
+  // unspoken): the clock for M17's wait before the first word.
+  useEffect(() => {
+    if (voice.speakingKey === null) listenFrom.current = nowMs();
+  }, [voice.speakingKey, data?.open_turn_id]);
   useEffect(() => {
     const onVisibility = () => {
       if (document.visibilityState === "hidden") {
@@ -2284,6 +2307,8 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
       model?: string | null;
       language?: string | null;
       duration_s?: number | null;
+      silence_ms?: number | null;
+      words?: { word: string; start_ms: number; end_ms: number }[] | null;
     },
     audio?: { audio: Blob; startedAt: number; endedAt: number },
   ) {

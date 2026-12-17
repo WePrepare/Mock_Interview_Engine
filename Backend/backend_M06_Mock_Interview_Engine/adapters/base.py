@@ -49,15 +49,16 @@ class SystemDesign(Protocol):
     def pick_item(
         self, *, seed: str, exclude: list[str], level: int | None = None
     ) -> dict[str, Any] | None:
-        """One problem from M08's bank as an M06 item dict (`GET /api/agent/problems/{id}/interview-item`),
-        chosen from those not in `exclude`, the same one for the same `seed`. None when nothing is left."""
+        """One problem from M08's bank as an M06 item dict
+        (`GET /api/agent/problems/{id}/interview-item`), chosen from those not in `exclude`, the
+        same one for the same `seed`. None when nothing is left."""
 
     def open_session(self, problem_id: str, candidate_id: str) -> dict[str, str]:
-        """`POST /api/agent/sessions` → `{"session_id", "embed_url"}`: the room the student draws in."""
+        """`POST /api/agent/sessions` → `{"session_id", "embed_url"}`: the student's room."""
 
     def handoff(self, session_id: str, *, score: bool = False) -> dict[str, Any]:
-        """`GET /api/agent/sessions/{id}/handoff`: the design as text, the write-up, how it grew and,
-        with `score`, M08's evaluation."""
+        """`GET /api/agent/sessions/{id}/handoff`: the design as text, the write-up, how it
+        grew and, with `score`, M08's evaluation."""
 
 
 class CoveragePlanner(Protocol):

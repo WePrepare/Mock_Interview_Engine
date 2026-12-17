@@ -4,12 +4,13 @@ The product's front door. Everything else in the platform is an input to this lo
 
 The student drops in a job description. The engine plans a sequence of rounds with a time budget, runs each with a persona, probes every answer until understanding breaks, then exits gracefully. The engineering is mostly about timing, memory and knowing when to stop asking.
 
-| | |
-|---|---|
-| Ports | API 8106 · web 5206 ([PORTS.txt](PORTS.txt)) |
-| Spec | [plan_in_depth/M06_Mock_Interview_Engine.md](plan_in_depth/M06_Mock_Interview_Engine.md) (Revision 2) |
-| Review | [plan_in_depth/M06_REVIEW.md](plan_in_depth/M06_REVIEW.md) |
-| Status | [plan_in_depth/M06_Mock_Interview_Engine_TODO.md](plan_in_depth/M06_Mock_Interview_Engine_TODO.md) |
+```bash
+git clone https://github.com/WePrepare/Mock_Interview_Engine
+cd Mock_Interview_Engine/Backend
+python -m venv .venv && .venv/Scripts/python -m pip install -e ".[dev]"
+.venv/Scripts/python -m pytest          # no network, no API key
+cd .. && start_mock.bat                 # API on :8106
+```
 
 Nothing upstream is needed to boot, test or run a session. [`/v1/deps`](dependencies.txt) says which of M01, M02, M04, M05 and M13 are up, and a session narrows its scope around the ones that are not.
 

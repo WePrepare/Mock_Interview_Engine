@@ -58,10 +58,30 @@ export function useHealth() {
   });
 }
 
+/**
+ * `/v1/deps` as M06 answers it: a bare list.
+ *
+ * Every module serves that path, and only the shell's dev server routes it to
+ * the screen asking. Where that routing is missing (the production build),
+ * another module's `{module, dependencies}` arrives here, and `.filter` on it
+ * threw: the whole interview screen went blank and the menu with it
+ * (Deployment_Analysis e2e, 2026-12-05; M02's JD screen had the same crash).
+ * An answer that is not M06's reads as "unknown" (no rows), never as a crash
+ * and never as another module's list.
+ */
+export function asOwnDeps(payload: unknown): DependencyRow[] {
+  if (Array.isArray(payload)) return payload as DependencyRow[];
+  if (payload && typeof payload === "object" && (payload as { module?: unknown }).module === "M06") {
+    const list = (payload as { dependencies?: unknown }).dependencies;
+    return Array.isArray(list) ? (list as DependencyRow[]) : [];
+  }
+  return [];
+}
+
 export function useDeps() {
   return useQuery({
     queryKey: m06Keys.deps,
-    queryFn: () => api.get<DependencyRow[]>("/v1/deps"),
+    queryFn: async () => asOwnDeps(await api.get<unknown>("/v1/deps")),
     retry: false,
   });
 }
@@ -356,6 +376,10 @@ export function useAnswer(id: string) {
         language?: string | null;
         /** How long they spoke, seconds — for pace only (2026-10-22). */
         duration_s?: number | null;
+        /** The wait before the first word, ms — for M17 only; absent when not measured. */
+        silence_ms?: number | null;
+        /** M11's word timings — for M17 only; absent for typed answers. */
+        words?: { word: string; start_ms: number; end_ms: number }[] | null;
       };
       /** `interrupted` when the connection or the mic cut the answer off. */
       completion_reason?: "submit" | "interrupted";
