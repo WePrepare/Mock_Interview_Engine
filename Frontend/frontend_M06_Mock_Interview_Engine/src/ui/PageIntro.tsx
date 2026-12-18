@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 
-/** The page opening from the design: a small green line, a large title, then what the page is for. */
+import { PageHeader } from "@ai/core";
+
+/** The page opening: the app's shared header, so the title and "How this works" read as on every other page
+ *  (round 3, 2026-12-10: this drew its own 43 px title and the browser's own fold triangle). */
 export function PageIntro({
   kicker,
   title,
@@ -13,17 +16,5 @@ export function PageIntro({
   /** Longer help, kept behind a "How this works" fold. */
   how?: ReactNode;
 }) {
-  return (
-    <header className="flex flex-col gap-3">
-      <p className="text-[11px] uppercase leading-normal tracking-[1.6px] text-brand">{kicker}</p>
-      <h1 className="text-[43px] font-medium leading-[1.15] tracking-[-1.8px] text-ink max-sm:text-[32px] max-sm:tracking-[-1.2px]">{title}</h1>
-      {subtitle && <p className="max-w-2xl text-[15px] leading-[1.65] text-ink-soft">{subtitle}</p>}
-      {how && (
-        <details className="max-w-2xl text-xs leading-[1.7] text-ink-soft">
-          <summary className="cursor-pointer text-[11px] font-semibold text-brand">How this works</summary>
-          <div className="mt-2 flex flex-col gap-2">{how}</div>
-        </details>
-      )}
-    </header>
-  );
+  return <PageHeader eyebrow={kicker} title={title} subtitle={subtitle} how={how} />;
 }
