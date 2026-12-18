@@ -47,6 +47,16 @@ QuestionSource = Literal[
 #: Sources whose items M05 owns: what M13 can resolve a package for, and what
 #: the ⚑ can ask M05 to exclude. `local_fallback` is M06's own backup set.
 M05_OWNED: frozenset[str] = frozenset({"m05_bank", "m05_fallback", "m05_draft"})
+#: A design round's question is M08's, not M05's, so M13 cannot look it up: M06 sends it with
+#: the request (`outbox.design_package`). Scored under this rubric, and only where M13 is
+#: configured to take it (`items.design_scoring_on`).
+DESIGN_ROUND_TYPE = "system_design"
+SCORED_BY_M13: frozenset[str] = M05_OWNED | {"m08_problem"}
+#: Why a design round has no score when M13 is not set up to take one, in the student's words.
+DESIGN_NOT_SCORED = (
+    "A system-design round: the design and what you said are in the notes, but this setup "
+    "cannot score a design yet."
+)
 #: Why a drafted item's answer has no score, in the student's words. One
 #: sentence, shared by the outbox that declines to send it and the notes.
 DRAFT_NOT_SCORED = (

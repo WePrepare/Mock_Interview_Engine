@@ -13,10 +13,11 @@ has one, and the generic rung only when it does not.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from .phrasebook import GENERIC_RUNGS
 
@@ -228,6 +229,22 @@ def from_drill(drill: dict[str, Any]) -> Item:
         time_budget_s=120,
         label=shorten(str(drill.get("claim_text", "")), 80),
     )
+
+
+#: Namespace for the ids M06 mints for M08's problems (M08 sends none, and M13 needs one).
+_DESIGN_NAMESPACE = UUID("6d6f636b-2d64-4573-8967-6e2d6d303800")
+
+
+def design_question_id(problem_id: str) -> UUID:
+    """One stable id per M08 problem: the same problem is the same question in every interview,
+    so M13's per-question history and the report's repeat detection treat it as one."""
+    return uuid5(_DESIGN_NAMESPACE, f"m08:problem:{problem_id}")
+
+
+def design_scoring_on() -> bool:
+    """Whether M13 will take a design round: it does so only for a caller holding M06's key,
+    so without the key a round is asked and recorded but not sent."""
+    return bool(os.environ.get("M06_M13_SERVICE_KEY"))
 
 
 def to_dict(item: Item) -> dict[str, Any]:

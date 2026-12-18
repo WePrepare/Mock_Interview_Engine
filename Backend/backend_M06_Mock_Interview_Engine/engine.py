@@ -55,6 +55,7 @@ from .agents.guard import SafetyGuard
 from .broker import TokenBroker, broker
 from .contracts import (
     DEPTH_CAP,
+    DESIGN_ROUND_TYPE,
     JUDGED_CATEGORIES,
     M05_OWNED,
     MISCONCEIVED,
@@ -69,7 +70,15 @@ from .contracts import (
     TurnView,
     category_of,
 )
-from .items import Item, from_dict, from_drill, from_m05, to_dict
+from .items import (
+    Item,
+    design_question_id,
+    design_scoring_on,
+    from_dict,
+    from_drill,
+    from_m05,
+    to_dict,
+)
 from .ladder import RESTATING, LadderConfig, Outcome
 from .llm import LLM, LLMResult, get_llm
 from .models import InterviewSession, LLMCall, SessionEvent
@@ -3001,6 +3010,10 @@ class Engine:
         item = from_dict(
             {
                 **picked,
+                # M08 sends no question id and no rubric. M06 gives the problem a stable id,
+                # and names the rubric only where M13 will take it (else: recorded, not sent).
+                "question_id": str(design_question_id(str(picked["problem_id"]))),
+                "rubric_round_type": DESIGN_ROUND_TYPE if design_scoring_on() else None,
                 "modality": "design",
                 "workspace": {
                     "kind": "design",
