@@ -42,7 +42,9 @@ Days 1 to 3 of the 15-day build order. A defend drill runs end to end on the liv
 
 ## System-design rounds (M08)
 
-A `design` round in the plan is kept when M08 (the System Design Canvas, API 8108) answers its health check, and dropped with a sentence when it does not. The panel asks a problem from M08's bank (`adapters/live.py: LiveSystemDesign`, which holds `M08_INTERVIEWER_TOKEN`), M08's canvas opens above the answer box (`DesignRoom.tsx`, an iframe of M08's embed mode) and stays for the follow-ups, and each answer carries the student's words plus the design as text (`design.ts`, read through `GET /v1/interviews/{id}/design` so M08's key never reaches a browser). Not scored yet: M13 has no system-design rubric. `M08_DESIGN_LEVEL` picks the problem level (default 2).
+A `design` round in the plan is kept when M08 (the System Design Canvas, API 8108) answers its health check, and dropped with a sentence when it does not. The panel asks a problem from M08's bank (`adapters/live.py: LiveSystemDesign`, which holds `M08_INTERVIEWER_TOKEN`), M08's canvas opens above the answer box (`DesignRoom.tsx`, an iframe of M08's embed mode) and stays for the follow-ups, and each answer carries the student's words plus the design as text (`design.ts`, read through `GET /v1/interviews/{id}/design` so M08's key never reaches a browser). `M08_DESIGN_LEVEL` picks the problem level (default 2).
+
+**Scoring.** A design round counts in the report when both modules share one key: set `M06_M13_SERVICE_KEY` to the same value in M06 and M13. M08's problems are not in M05, so M13 cannot look the question up. M06 gives each problem a stable id (`items.design_question_id`) and sends M13 the question with the request (`outbox.design_package`: stem, reference, key points), and M13 holds the answer to its `system_design` rubric (requirements, soundness of the design, trade-offs, clarity). M13 takes that package only under this key and only for that rubric. With no key set the round is still asked and recorded, nothing is sent, and the report says it was not scored.
 
 ## Design decisions worth knowing
 

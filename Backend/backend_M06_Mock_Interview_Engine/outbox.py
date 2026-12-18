@@ -62,7 +62,7 @@ from sqlmodel import Session, select
 
 from .adapters import Upstreams, UpstreamUnavailable
 from .clarify import scored
-from .contracts import DRAFT_NOT_SCORED, SessionKind
+from .contracts import DESIGN_NOT_SCORED, DESIGN_ROUND_TYPE, DRAFT_NOT_SCORED, SessionKind
 from .items import Item
 from .models import ArtifactOutbox, EvaluationOutbox, InterviewSession, LedgerOutbox
 from .modes import ENSEMBLE_BY_MODE as _ENSEMBLE_BY_MODE
@@ -126,7 +126,9 @@ EVALUATION_KEYS = frozenset(
     }
 )
 #: Keys sent only when they say something (`thread_request`).
-OPTIONAL_EVALUATION_KEYS = frozenset({"uncitable", "prompts_used", "key_point_ids"})
+#: `package` is a design round's question, which M13 cannot look up (M08's problems are not in
+#: M05): its stem, reference and key points, as the item carries them (`design_package`).
+OPTIONAL_EVALUATION_KEYS = frozenset({"uncitable", "prompts_used", "key_point_ids", "package"})
 
 #: FR-6.21 (2026-12-02): the student's own questions at the close are scored
 #: against M13's `closing_questions` rubric, on a package M13 keeps in its
@@ -251,6 +253,7 @@ def thread_request(
     *,
     decisions: list[dict] | None = None,
     key_point_ids: list[str] | None = None,
+    item: Item | None = None,
 ) -> dict | None:
     """One question's evaluation request — None when it has no answer to score."""
     _question, asked, answered = thread_of(state, question_turn_id)
@@ -276,7 +279,27 @@ def thread_request(
         request["prompts_used"] = prompts
     if key_point_ids:
         request["key_point_ids"] = list(key_point_ids)
+    package = design_package(item) if round_type == DESIGN_ROUND_TYPE else None
+    if package:
+        request["package"] = package
     return request
+
+
+def design_package(item: Item | None) -> dict | None:
+    """The question M13 holds a design answer to: what M06 was handed with the problem.
+
+    None for any other item. M13 takes it only under M06's key and only for this rubric."""
+    if item is None or item.rubric_round_type != DESIGN_ROUND_TYPE:
+        return None
+    return {
+        "stem": item.full_stem or item.stem,
+        "reference_answer": item.reference_answer,
+        "key_points": [
+            {"id": kp.id, "statement": kp.statement, "required": kp.required}
+            for kp in item.key_points
+        ],
+        "label": item.label,
+    }
 
 
 def _scored_as(turn) -> tuple[str | None, str | None]:
@@ -296,11 +319,14 @@ def _scored_as(turn) -> tuple[str | None, str | None]:
     return question_id, turn.rubric_round_type
 
 
-def evaluation_request(state: SessionState, turn, ensemble: str) -> dict:
+def evaluation_request(
+    state: SessionState, turn, ensemble: str, item: Item | None = None
+) -> dict:
     """What M13's `EvaluateRequest` accepts, and nothing more."""
     # A reply to "did you say …?" is scored with the answer it clarifies.
     text, uncitable = scored(state, turn)
     question_id, round_type = _scored_as(turn)
+    package = design_package(item) if round_type == DESIGN_ROUND_TYPE else None
     return {
         "turn_id": str(turn.turn_id),
         "session_id": str(state.session_id),
@@ -314,6 +340,7 @@ def evaluation_request(state: SessionState, turn, ensemble: str) -> dict:
         # M11's FR-11.15: words the recogniser was unsure of — scored, never
         # quoted back as what the student said.
         **({"uncitable": [list(r) for r in uncitable]} if uncitable else {}),
+        **({"package": package} if package else {}),
     }
 
 
@@ -345,6 +372,9 @@ def scoreable(state: SessionState, turn, item: Item | None) -> str | None:
         # A resume question in a mock (a drill returned above): there is no
         # bank item, so no rubric — and it is not "the backup set".
         return "A question about your own resume — not scored."
+    if turn.question_source == "m08_problem" and turn.rubric_round_type is None:
+        # Asked and recorded, but M13 is not set up to take a design (`design_scoring_on`).
+        return DESIGN_NOT_SCORED
     if turn.question_id is None or turn.rubric_round_type is None:
         return "Asked from the backup set, so it was not scored."
     return None
@@ -415,6 +445,7 @@ def enqueue_thread(
         ENSEMBLE_BY_MODE.get(state.mode, "n3_het_v1"),
         decisions=decisions,
         key_point_ids=key_point_ids,
+        item=item,
     )
     if request is None:
         return None
@@ -497,7 +528,9 @@ def enqueue_evaluation(
         id=turn.turn_id,
         turn_id=turn.turn_id,
         session_id=state.session_id,
-        payload=evaluation_request(state, turn, ENSEMBLE_BY_MODE.get(state.mode, "n3_het_v1")),
+        payload=evaluation_request(
+            state, turn, ENSEMBLE_BY_MODE.get(state.mode, "n3_het_v1"), item
+        ),
     )
     db.add(row)
     return row

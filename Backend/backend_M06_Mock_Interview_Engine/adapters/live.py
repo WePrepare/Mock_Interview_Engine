@@ -286,13 +286,15 @@ class LiveEvaluator:
         # M13 checks the student its body names (its Platform_Core v0.11.0
         # guard, 2026-10-02), so the outbox forwards that student — replayed
         # later by a worker, the student is still the one asking.
-        return self.http.post(
-            "/v1/evaluations",
-            request,
-            headers=identity_headers(request["candidate_id"])
-            if request.get("candidate_id")
-            else None,
-        ).body
+        headers = (
+            identity_headers(request["candidate_id"]) if request.get("candidate_id") else {}
+        )
+        if request.get("package") is not None:
+            # A design round's question rides with the request, so M13 takes it only from the
+            # module that holds this key (never sent for any other round).
+            key = os.environ.get("M06_M13_SERVICE_KEY", "")
+            headers = {**headers, "X-M06-M13-Service-Key": key}
+        return self.http.post("/v1/evaluations", request, headers=headers or None).body
 
     def rubrics(self) -> list[dict[str, Any]]:
         return list((self.http.get("/v1/rubrics", timeout_s=3.0).body or {}).get("rubrics", []))
