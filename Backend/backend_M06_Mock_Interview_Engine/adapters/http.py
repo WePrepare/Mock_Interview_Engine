@@ -69,12 +69,12 @@ class JSONClient:
         sent = {"Accept": "application/json", "User-Agent": USER_AGENT, **self.headers}
         if data is not None:
             sent["Content-Type"] = "application/json"
-        if service:
-            # Never empty: with nothing configured, the machine secret every
-            # module on this host shares.
-            sent.update(platform_service.headers())
         sent.update(headers or {})
         req = urllib.request.Request(url, data=data, headers=sent, method=method)
+        if service or "X-Candidate-Id" in sent:
+            # Signed mode requires proof of the forwarding module as well
+            # as the student. Never send the proof to a redirect target.
+            req.add_unredirected_header(platform_service.HEADER, platform_service.secret())
         try:
             with urllib.request.urlopen(req, timeout=timeout_s or self.timeout_s) as resp:
                 return Response(resp.status, _decode(self.module, resp.read()))
