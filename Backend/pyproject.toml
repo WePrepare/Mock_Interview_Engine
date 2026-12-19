@@ -25,7 +25,7 @@ dependencies = [
     # rather than retrofitted (PLATFORM_TODO §1). v0.40.0: the `writing` tier
     # the post-session notes are written on (an older one falls back to Groq).
     # v0.46.0: `ai_core.signed_identity`, which app.py calls at startup.
-    "ai-core @ git+https://github.com/WePrepare/Platform_Core@v0.47.0#subdirectory=python",
+    "ai-core @ git+https://github.com/WePrepare/Platform_Core@v0.47.1#subdirectory=python",
 ]
 
 [project.optional-dependencies]
