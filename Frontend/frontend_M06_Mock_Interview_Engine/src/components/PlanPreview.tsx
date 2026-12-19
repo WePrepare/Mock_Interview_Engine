@@ -367,7 +367,7 @@ export function PlanPreview({ sessionId }: { sessionId: string }) {
   return (
     <div className="flex flex-col gap-10">
       <header className="flex flex-col gap-3">
-        <p className="text-[11px] leading-normal tracking-[1.6px] text-brand">YOUR PLAN</p>
+        <p className="text-[11px] leading-normal text-brand">Your plan</p>
         <h1 className="text-[43px] font-medium leading-[1.15] tracking-[-1.8px] text-ink">Here is the plan</h1>
         <p className="max-w-2xl text-[15px] leading-[1.65] text-ink-soft">{subtitle}</p>
       </header>

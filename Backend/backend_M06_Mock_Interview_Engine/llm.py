@@ -25,6 +25,7 @@ engine always has a deterministic path to fall back to (spec §10).
 
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import os
@@ -39,6 +40,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from ai_core import student_keys
 from ai_core.models import USER_AGENT, Route, resolve
 
 from . import PROMPT_VERSION
@@ -302,9 +304,13 @@ class OpenAICompatLLM:
     def _key(self, route: Route) -> str:
         assert route.provider is not None
         name = route.provider.name
+        if len(route.keys) == 1:
+            # A student's own key, or the only one there is: nothing to take turns
+            # with, and nothing may be remembered from the last caller.
+            return route.keys[0]
         with self._lock:
             ring = self.rings.get(name)
-            if ring is None or len(ring) != len(route.keys):
+            if ring is None or ring.keys != list(route.keys):
                 ring = KeyRing(keys=list(route.keys))
                 self.rings[name] = ring
         return ring.next()
@@ -351,7 +357,10 @@ class OpenAICompatLLM:
         strategist's move comes from the rules — and the late answer is
         dropped when it comes."""
         pool = _BACKGROUND_CALLS if background else _CALLS
-        future = pool.submit(self._fetch, route, body, timeout)
+        # A pool's thread has a context of its own: without the copy, a refusal in
+        # there would not know whose key was refused.
+        context = contextvars.copy_context()
+        future = pool.submit(context.run, self._fetch, route, body, timeout)
         try:
             return future.result(timeout=timeout)
         except FutureTimeout:
@@ -368,11 +377,12 @@ class OpenAICompatLLM:
         transient_retries = 0
         for _attempt in range(len(OPTIONAL_FIELDS) + 2):
             assert route.provider is not None
+            key = self._key(route)
             request = urllib.request.Request(
                 f"{route.provider.base_url}/chat/completions",
                 data=json.dumps(body).encode("utf-8"),
                 headers={
-                    "Authorization": f"Bearer {self._key(route)}",
+                    "Authorization": f"Bearer {key}",
                     "Content-Type": "application/json",
                     # A default urllib User-Agent is a Cloudflare 403 (ai_core.models).
                     "User-Agent": USER_AGENT,
@@ -383,6 +393,10 @@ class OpenAICompatLLM:
                 return urllib.request.urlopen(request, timeout=timeout), None
             except urllib.error.HTTPError as exc:
                 detail = exc.read().decode("utf-8", "replace")[:300]
+                if student_keys.note_refusal(exc.code, detail, key) is not None:
+                    # Their day is used up or their key is not valid. Settings tells
+                    # them; asking again in 0.2 s would only spend the student's wait.
+                    return None, f"HTTP {exc.code}: {detail}"
                 if exc.code == 400:
                     culprit = next((f for f in OPTIONAL_FIELDS if f in body and f in detail), None)
                     if culprit is not None:
@@ -541,7 +555,9 @@ def get_llm(*, refresh: bool = False) -> LLM:
             return _llm
         load_keys()
         usable = [job for job, spec in JOBS.items() if route_for(spec)]
-        if not usable:
+        if not usable and not student_keys.required():
+            # With students' own keys the platform may have none, and the client still
+            # has to exist: each student's calls decide for themselves.
             reason = resolve("generation").unusable or "no model configured"
             log.info("M06 language model off: %s", reason)
             _llm = NullLLM(reason=reason)

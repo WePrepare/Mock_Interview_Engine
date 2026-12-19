@@ -386,6 +386,19 @@ def generate(session_id: uuid.UUID, *, llm: Any = None, factory: Any = None) -> 
 
 
 def _generate(session_id: uuid.UUID, *, llm: Any, factory: Any) -> None:
+    from ai_core import student_keys  # noqa: PLC0415
+    from ai_core.db import engine  # noqa: PLC0415
+
+    from . import store  # noqa: PLC0415
+
+    with (factory or (lambda: Session(engine)))() as db:
+        candidate_id = store.load_state(db, session_id).candidate_id
+    # The student's work on the student's key, whoever opened the report.
+    with student_keys.acting_for(candidate_id):
+        _write(session_id, llm=llm, factory=factory)
+
+
+def _write(session_id: uuid.UUID, *, llm: Any, factory: Any) -> None:
     from ai_core.db import engine  # noqa: PLC0415
 
     from . import report as report_module  # noqa: PLC0415

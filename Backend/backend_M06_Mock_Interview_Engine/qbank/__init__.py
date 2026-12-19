@@ -383,9 +383,11 @@ def refresh(
             return
         _running.add(key)
     try:
+        from ai_core import student_keys  # noqa: PLC0415
+
         from ..llm import get_llm  # noqa: PLC0415
 
-        with factory() as db:
+        with student_keys.acting_for(candidate_id), factory() as db:
             asked, found = prepare(db, candidate_id)
             if look_up(db, asked, found, upstreams):
                 asked, found = prepare(db, candidate_id)
