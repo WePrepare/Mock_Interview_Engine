@@ -43,7 +43,18 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import delete
 from sqlmodel import Session, select
 
-from . import degrade, memory, models, notes_writer, outbox, planner, presence, qbank, store
+from . import (
+    degrade,
+    integrity,
+    memory,
+    models,
+    notes_writer,
+    outbox,
+    planner,
+    presence,
+    qbank,
+    store,
+)
 from . import items as items_module
 from . import report as report_module
 from .access import enforce_access, require_candidate
@@ -1106,6 +1117,7 @@ def erase_viva(session_id: uuid.UUID, db: Session = Depends(get_session)) -> Res
         models.LedgerOutbox,
         models.QuestionAttempt,
         models.QuestionWriteup,
+        models.IntegrityFollowup,
     ):
         db.execute(delete(model).where(model.session_id == session_id))
     db.delete(row)
@@ -1407,6 +1419,75 @@ def answer(
         qbank.refresh, state.candidate_id, factory=sessions, upstreams=engine.upstreams
     )
     return session_out(state)
+
+
+class IntegrityCheckIn(BaseModel):
+    integrity_session_id: uuid.UUID
+
+
+class IntegrityAnswerIn(IntegrityCheckIn):
+    followup_id: uuid.UUID
+    text: str = Field(min_length=1, max_length=MAX_ANSWER_CHARS)
+
+
+def _integrity_room(engine: Engine, session_id: uuid.UUID, principal: Principal | None):
+    try:
+        row = engine.row(session_id)
+    except SessionNotFound as exc:
+        raise HTTPException(status_code=404, detail="No such session.") from exc
+    if principal is None or not principal.is_self(str(row.candidate_id)):
+        raise HTTPException(
+            status_code=403, detail="This follow-up is for the interview's student."
+        )
+    return row
+
+
+@router.post("/interviews/{session_id}/integrity-followup")
+def integrity_followup(
+    session_id: uuid.UUID,
+    body: IntegrityCheckIn,
+    principal: Principal | None = Depends(enforce_access),
+    engine: Engine = Depends(get_engine),
+) -> dict | None:
+    row = _integrity_room(engine, session_id, principal)
+    if row.status != "live":
+        return None
+    try:
+        followup = integrity.next_followup(engine.db, row, body.integrity_session_id)
+    except UpstreamUnavailable:
+        # Integrity is optional. Keep the interview usable while it recovers.
+        return None
+    return {"id": str(followup.id), "prompt": followup.prompt} if followup else None
+
+
+@router.post("/interviews/{session_id}/integrity-followup/answer", status_code=204)
+def answer_integrity_followup(
+    session_id: uuid.UUID,
+    body: IntegrityAnswerIn,
+    principal: Principal | None = Depends(enforce_access),
+    engine: Engine = Depends(get_engine),
+) -> Response:
+    row = _integrity_room(engine, session_id, principal)
+    followup = engine.db.get(models.IntegrityFollowup, body.followup_id)
+    if (
+        followup is None
+        or followup.session_id != row.id
+        or followup.integrity_session_id != body.integrity_session_id
+    ):
+        raise HTTPException(status_code=404, detail="No follow-up for this interview.")
+    if not followup.delivered:
+        ordinal = sum(
+            event.kind == "question.asked" for event in store.events_for(engine.db, row.id)
+        )
+        if row.status != "live" or ordinal < followup.due_at:
+            raise HTTPException(status_code=409, detail="This follow-up is not open.")
+    try:
+        integrity.answer_followup(engine.db, row, followup, body.text, engine.llm)
+    except (UpstreamUnavailable, integrity.FollowupUnavailable) as exc:
+        raise HTTPException(
+            status_code=503, detail="The follow-up could not be saved. Try again shortly."
+        ) from exc
+    return Response(status_code=204)
 
 
 @router.post("/interviews/{session_id}/interruption", response_model=SessionOut)
