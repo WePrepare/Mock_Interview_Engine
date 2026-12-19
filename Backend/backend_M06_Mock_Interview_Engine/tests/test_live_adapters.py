@@ -77,7 +77,8 @@ def header(request, name: str) -> str | None:
     return {k.lower(): v for k, v in request.header_items()}.get(name.lower())
 
 
-def test_m02_plan_forwards_the_students_identity(wire):
+def test_m02_plan_forwards_the_students_identity(wire, monkeypatch):
+    monkeypatch.setenv("SERVICE_SECRET", "test-peer")
     rec = wire(body={"jd_id": "x"})
     cid, jd = uuid.uuid4(), uuid.uuid4()
     LiveCoveragePlanner("http://m02").plan(jd, cid, 30)
@@ -86,6 +87,8 @@ def test_m02_plan_forwards_the_students_identity(wire):
     assert json.loads(rec.last.data) == {"minutes": 30}
     assert header(rec.last, "X-Candidate-Id") == str(cid)
     assert header(rec.last, "X-Role") == "student"
+    assert header(rec.last, "X-Service-Secret") == "test-peer"
+    assert "X-service-secret" in rec.last.unredirected_hdrs
 
 
 def test_the_plan_waits_for_m02_longer_than_a_turn_would(wire):

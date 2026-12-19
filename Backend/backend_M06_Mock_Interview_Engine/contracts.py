@@ -36,6 +36,7 @@ QuestionSource = Literal[
     # never scored. 2026-10-07.
     "m05_draft",
     "m01_probe",
+    "m09_reviewed",
     "local_fallback",
     "template",
     # FR-6.21: the closing asks the student to ask.

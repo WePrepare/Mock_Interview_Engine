@@ -200,7 +200,7 @@ def test_m06s_nouns_are_its_own_in_the_platform_shell():
     nouns = {route.path.split("/")[2] for route in router.routes}
     clashes = (nouns & set(shell["owned_by_others"])) - set(shell["shared"])
     assert not clashes, {n: shell["owned_by_others"][n] for n in clashes}
-    assert nouns - set(shell["shared"]) == {"interviews", "drills", "agents"}
+    assert nouns - set(shell["shared"]) == {"interviews", "drills", "agents", "ai-vivas"}
 
 
 # ── the manifest ─────────────────────────────────────────────────────────

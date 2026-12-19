@@ -10,16 +10,17 @@
 import { Navigate, Route, useParams } from "react-router-dom";
 
 import { InterviewStage } from "./components/InterviewStage";
+import { InterviewIntegrity, type IntegrityWrapper } from "./components/InterviewIntegrity";
 import { PlanPreview } from "./components/PlanPreview";
 import { MockHome } from "./components/MockHome";
 import { QuestionLibrary } from "./components/QuestionLibrary";
 import { SessionNotes } from "./components/SessionNotes";
 import { SystemPage } from "./components/SystemPage";
 
-function StageRoute() {
+function StageRoute({ integrity }: { integrity?: IntegrityWrapper }) {
   const { sessionId } = useParams();
   if (!sessionId) return <Navigate to="/mock" replace />;
-  return <InterviewStage sessionId={sessionId} />;
+  return integrity ? <InterviewIntegrity sessionId={sessionId} Wrapper={integrity} /> : <InterviewStage sessionId={sessionId} />;
 }
 
 function PlanRoute() {
@@ -34,13 +35,15 @@ function NotesRoute() {
   return <SessionNotes sessionId={sessionId} />;
 }
 
-export const m06Routes = (
+export const createM06Routes = (integrity?: IntegrityWrapper) => (
   <Route key="m06">
     <Route path="/mock" element={<MockHome />} />
     <Route path="/mock/system" element={<SystemPage />} />
     <Route path="/mock/library" element={<QuestionLibrary />} />
     <Route path="/mock/:sessionId/plan" element={<PlanRoute />} />
-    <Route path="/mock/:sessionId" element={<StageRoute />} />
+    <Route path="/mock/:sessionId" element={<StageRoute integrity={integrity} />} />
     <Route path="/mock/:sessionId/report" element={<NotesRoute />} />
   </Route>
 );
+
+export const m06Routes = createM06Routes();

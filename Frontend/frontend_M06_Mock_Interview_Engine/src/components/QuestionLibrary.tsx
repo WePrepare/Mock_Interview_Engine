@@ -49,7 +49,7 @@ function Entry({
         />
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-center gap-2 text-2xs text-ink-faint">
-            {entry.topic && <span>{entry.topic}</span>}
+            {entry.topic && <span className="inline-block first-letter:uppercase">{entry.topic}</span>}
             {entry.starred && (
               <span className="rounded-full border border-brand-line px-2 py-0.5 text-brand">Starred</span>
             )}
@@ -93,7 +93,7 @@ function Entry({
                       <p className="text-2xs text-ink-soft">The idea to revisit: {attempt.misconception}</p>
                     )}
                     {attempt.answers.map((said, position) => (
-                      <p key={`${position}-${said.slice(0, 12)}`} className="turn-candidate whitespace-pre-wrap">
+                      <p key={`${position}-${said.slice(0, 12)}`} className="turn-candidate font-voice whitespace-pre-wrap">
                         {said}
                       </p>
                     ))}

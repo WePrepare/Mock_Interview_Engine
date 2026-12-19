@@ -8,7 +8,7 @@
  * "no live score" stops being true in whichever copy fell behind.
  */
 
-export { m06Routes } from "./routes";
+export { createM06Routes, m06Routes } from "./routes";
 export { AppShell } from "./ui/AppShell";
 export { InterviewStage } from "./components/InterviewStage";
 export { MockHome } from "./components/MockHome";
