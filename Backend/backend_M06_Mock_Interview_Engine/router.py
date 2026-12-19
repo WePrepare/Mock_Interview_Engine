@@ -44,7 +44,6 @@ from sqlalchemy import delete
 from sqlmodel import Session, select
 
 from . import degrade, memory, models, notes_writer, outbox, planner, presence, qbank, store
-from . import erase as erase_module
 from . import items as items_module
 from . import report as report_module
 from .access import enforce_access, require_candidate
@@ -72,6 +71,7 @@ from .engine import (
     speaker,
     welcome_line,
 )
+from .erase import erase as erase_candidate_data
 from .llm import get_llm
 from .models import InterviewSession, LLMCall, SavedQuestion, SessionEvent
 from .modes import MODES, mode_config
@@ -802,7 +802,7 @@ def erase_candidate(
     """Settings' "Delete everything", M06's part: every interview, answer, note and library
     entry held on this student, and their question-bank file. The student or an admin only."""
     require_candidate(principal, candidate_id)
-    removed = erase_module.erase(db, candidate_id)
+    removed = erase_candidate_data(db, candidate_id)
     return {"module": "M06", "candidate_id": str(candidate_id), "deleted": removed}
 
 
