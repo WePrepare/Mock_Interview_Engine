@@ -28,6 +28,7 @@ import os
 from collections.abc import Callable, Iterator
 from datetime import datetime
 
+from ai_core import student_keys
 from ai_core.timeutil import utcnow
 from sqlmodel import Session
 
@@ -94,7 +95,8 @@ def close_abandoned(
         try:
             with session_factory() as db:
                 engine = Engine(db=db, upstreams=upstreams, llm=llm, thetas=ThetaCache())
-                engine.end(session_id, "abandoned")
+                with student_keys.acting_for(store.load_state(db, session_id).candidate_id):
+                    engine.end(session_id, "abandoned")
         except Exception:  # noqa: BLE001 - one stuck session must not stop the rest
             log.warning("M06 sweep: %s could not be closed", session_id, exc_info=True)
             continue

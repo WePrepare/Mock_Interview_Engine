@@ -27,6 +27,8 @@ FRONTEND = (
 
 #: Routes another module calls, not one of this module's screens — and who.
 SERVICE_ONLY: dict[tuple[str, str], str] = {
+    ("POST", "/v1/ai-vivas"): "M09 hands off a reviewed viva plan",
+    ("DELETE", "/v1/ai-vivas/{}"): "M09 erases the candidate's viva session",
     ("POST", "/v1/drills"): "M01's defend-drill hand-off (FR-6.23)",
     ("GET", "/v1/interviews/stats"): "Platform_Shell's Today screen: this week's cohort count",
     ("GET", "/v1/interviews/by-candidate/{}/recent"): "M04's `recent_sessions` slot",
