@@ -1429,7 +1429,10 @@ function QuestionInfo({
   );
 }
 
-export function InterviewStage({ sessionId }: { sessionId: string }) {
+export function InterviewStage({ sessionId, supplementalActive = false }: {
+  sessionId: string;
+  supplementalActive?: boolean;
+}) {
   // Each interviewer's room is chosen for this interview (core v0.39.0): set
   // before the tiles are drawn, so a reload keeps the same rooms and the next
   // interview has new ones.
@@ -1868,7 +1871,7 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
   );
   // Day 5: a spoken turn, start to finish — and the answer sent at its end.
   const listening = useTurnTaking({
-    enabled: freeMic && data?.status === "live",
+    enabled: !supplementalActive && freeMic && data?.status === "live",
     playing: voice.isSpeaking,
     context: askedNow,
     onTurn: (turn) => takeTurn(turn, turn.how === "switch" ? "switch" : "end"),
@@ -1903,7 +1906,7 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
   // FR-11.17: hold to talk — one answer per hold, sent when it is let go,
   // and the interviewer stops when the button goes down.
   const ptt = usePushToTalk({
-    enabled: holdToTalk && serverAsr && data?.status === "live",
+    enabled: !supplementalActive && holdToTalk && serverAsr && data?.status === "live",
     context: askedNow,
     onPress: (at) => {
       comeIn(at);
@@ -2029,6 +2032,11 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
     voice.speak(parts, final.turn_id, { notBefore });
   };
   useLayoutEffect(() => {
+    if (supplementalActive) {
+      voice.stop("pause");
+      if (dictation.listening) dictation.stop();
+      return;
+    }
     if (!data) return;
     const lines = data.transcript.filter((turn) => turn.role === "interviewer");
     const idleKey = data.idle_line ? `${data.open_turn_id}:${data.idle_prompts}` : null;
@@ -2054,7 +2062,7 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
     }
     idleHeard.current = idleKey;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data?.transcript.length, lastTurnId, data?.idle_line, data?.idle_prompts]);
+  }, [data?.transcript.length, lastTurnId, data?.idle_line, data?.idle_prompts, supplementalActive]);
 
   // EC-11.13: "students background the tab and then miss the question".
   // The voice carries on in a hidden tab; when they come back to a line said
@@ -2214,7 +2222,7 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
       !data.interviewer
     )
       return;
-    if (data.idle_offered || !connected) return;
+    if (data.idle_offered || !connected || supplementalActive) return;
     if (studentBusy || interviewerTalking) return;
     const body = {
       question_turn_id: data.open_turn_id,
@@ -2235,6 +2243,7 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
     draft,
     studentBusy,
     interviewerTalking,
+    supplementalActive,
   ]);
 
   const notices = useMemo(
@@ -2313,7 +2322,7 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
     audio?: { audio: Blob; startedAt: number; endedAt: number },
   ) {
     const typed = (spoken ?? draft).trim();
-    if (!typed || !data?.open_turn_id || (spoken === undefined && listening.writing)) return;
+    if (supplementalActive || !typed || !data?.open_turn_id || (spoken === undefined && listening.writing)) return;
     // A design round: the answer carries the design as it stands, read now so a line drawn a moment
     // ago is in it. If the canvas cannot be read the answer still goes, and says so.
     if (panelAsksDesign && !designAttached.current) {
@@ -2903,7 +2912,7 @@ export function InterviewStage({ sessionId }: { sessionId: string }) {
                       freeMic
                         ? `The mic stays open: start speaking any time, even over the interviewer.${
                             serverAsr
-                              ? ` When you finish, what you said is written down by the voice service's recogniser and sent as your answer; ${
+                              ? ` When you finish, the recording is sent to Groq, a speech-recognition service, to be written down, and the words are sent as your answer; ${
                                   keep ? "the audio is kept for your notes." : "the audio is not kept."
                                 }`
                               : " Your words go in the box; press Answer when you are done."

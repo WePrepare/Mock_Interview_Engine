@@ -5,7 +5,7 @@
  * a plain link would not carry it — and saved under the bank's own name.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, waitFor, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { QuestionBank } from "../types";
@@ -34,7 +34,7 @@ function serve(bank: QuestionBank) {
       const url = String(input);
       calls.push(url);
       if (url.includes("/question-bank.pdf")) {
-        return Promise.resolve(new Response(new Blob(["%PDF-1.4"]), { status: 200 }));
+        return Promise.resolve(new Response("%PDF-1.4", { status: 200, headers: { "Content-Type": "application/pdf" } }));
       }
       return Promise.resolve(
         new Response(JSON.stringify(bank), { status: 200, headers: { "Content-Type": "application/json" } }),
@@ -90,7 +90,7 @@ describe("the question bank card", () => {
     });
     show("Varun");
     fireEvent.click(await screen.findByRole("button", { name: /Download PDF/ }));
-    await act(async () => {});
+    await waitFor(() => expect(saved).toHaveLength(1));
     expect(calls.some((u) => u.includes("/v1/interviews/question-bank.pdf?name=Varun"))).toBe(true);
     expect(saved).toEqual(["q_bank_discovered.pdf"]);
     click.mockRestore();
