@@ -7,6 +7,8 @@ M02 does when it calls M01; M04's service routes take `X-Service-Secret`.
 
 from __future__ import annotations
 
+import hashlib
+import os
 from typing import Any
 from uuid import UUID
 
@@ -284,13 +286,15 @@ class LiveEvaluator:
         # M13 checks the student its body names (its Platform_Core v0.11.0
         # guard, 2026-10-02), so the outbox forwards that student — replayed
         # later by a worker, the student is still the one asking.
-        return self.http.post(
-            "/v1/evaluations",
-            request,
-            headers=identity_headers(request["candidate_id"])
-            if request.get("candidate_id")
-            else None,
-        ).body
+        headers = (
+            identity_headers(request["candidate_id"]) if request.get("candidate_id") else {}
+        )
+        if request.get("package") is not None:
+            # A design round's question rides with the request, so M13 takes it only from the
+            # module that holds this key (never sent for any other round).
+            key = os.environ.get("M06_M13_SERVICE_KEY", "")
+            headers = {**headers, "X-M06-M13-Service-Key": key}
+        return self.http.post("/v1/evaluations", request, headers=headers or None).body
 
     def rubrics(self) -> list[dict[str, Any]]:
         return list((self.http.get("/v1/rubrics", timeout_s=3.0).body or {}).get("rubrics", []))
@@ -363,3 +367,43 @@ class LiveGoals:
         )
         return response.body if response.status == 200 else None
 
+
+
+class LiveSystemDesign:
+    """M08's HTTP API. The interviewer routes need M08's interviewer key, which this
+    module holds as `M08_INTERVIEWER_TOKEN` and never sends to a browser."""
+
+    #: A first design round is a mid-level problem unless told otherwise: level 1 is a warm-up,
+    #: level 4 is a specialist's question.
+    DEFAULT_LEVEL = 2
+
+    def __init__(self, base_url: str):
+        token = os.environ.get("M08_INTERVIEWER_TOKEN", "")
+        auth = {"Authorization": f"Bearer {token}"} if token else {}
+        self.http = JSONClient("M08", base_url, headers=auth)
+        self.level = int(os.environ.get("M08_DESIGN_LEVEL") or self.DEFAULT_LEVEL)
+
+    def pick_item(
+        self, *, seed: str, exclude: list[str], level: int | None = None
+    ) -> dict[str, Any] | None:
+        problems = self.http.get("/api/problems", query={"level": level or self.level}).body
+        ids = sorted(str(p["id"]) for p in problems if str(p["id"]) not in set(exclude))
+        if not ids:
+            return None
+        chosen = ids[int(hashlib.sha256(seed.encode()).hexdigest(), 16) % len(ids)]
+        return self.http.get(f"/api/agent/problems/{chosen}/interview-item").body
+
+    def open_session(self, problem_id: str, candidate_id: str) -> dict[str, str]:
+        body = self.http.post(
+            "/api/agent/sessions",
+            {"problemId": problem_id, "candidateId": candidate_id, "mode": "interview"},
+        ).body
+        return {"session_id": str(body["session"]["id"]), "embed_url": str(body["embedUrl"])}
+
+    def handoff(self, session_id: str, *, score: bool = False) -> dict[str, Any]:
+        return self.http.get(
+            f"/api/agent/sessions/{session_id}/handoff",
+            query={"score": "1" if score else None},
+            # Scoring can call M08's grader; a turn's budget is not enough for it.
+            timeout_s=30.0 if score else None,
+        ).body

@@ -55,12 +55,14 @@ from .agents.guard import SafetyGuard
 from .broker import TokenBroker, broker
 from .contracts import (
     DEPTH_CAP,
+    DESIGN_ROUND_TYPE,
     JUDGED_CATEGORIES,
     M05_OWNED,
     MISCONCEIVED,
     PHASE1_MODALITIES,
     HintOffer,
     InterviewPlan,
+    Modality,
     Move,
     PlannedSegment,
     SessionKind,
@@ -68,7 +70,15 @@ from .contracts import (
     TurnView,
     category_of,
 )
-from .items import Item, from_dict, from_drill, from_m05, to_dict
+from .items import (
+    Item,
+    design_question_id,
+    design_scoring_on,
+    from_dict,
+    from_drill,
+    from_m05,
+    to_dict,
+)
 from .ladder import RESTATING, LadderConfig, Outcome
 from .llm import LLM, LLMResult, get_llm
 from .models import InterviewSession, LLMCall, SessionEvent
@@ -816,6 +826,7 @@ class Engine:
                 coverage=coverage,
                 requirements={str(r.get("id")): r for r in requirements if r.get("id")},
                 available_round_types=round_types,
+                design_available=self.upstreams.available("M08"),
                 claims=self._claims(row, state),
                 hint_penalty=self._hint_penalty(rubrics, round_types),
                 focus_concepts=tuple(state.focus_concepts),
@@ -2067,7 +2078,8 @@ class Engine:
                 # an answer (Trap 10).
                 "deliberately_false": bool(move and move.kind == "steelman")
                 or _restates_a_steelman(state, move),
-                "modality": "verbal",
+                "modality": item.modality,
+                "workspace": item.workspace,
                 "new_question": result.new_question,
                 "item": to_dict(item),
                 "utterance_source": utterance.source,
@@ -2963,6 +2975,56 @@ class Engine:
         )
         return True, state, state.pending_bridge
 
+    def _select_a_design(self, row: InterviewSession, state: SessionState) -> Selected:
+        """A system-design question: a problem from M08's bank, opened on its canvas.
+
+        The panel asks the problem; the canvas appears beside it and stays for the follow-ups
+        (`workspace` rides on every turn of the question). One design problem per segment, and
+        never one this interview already used. M08 down at this moment narrows the session
+        (the round ends with the sentence), it does not end it.
+        """
+        up = self.upstreams
+        if not up.available("M08"):
+            return Selected(
+                None,
+                degraded={"M08": up.on_missing("M08")},
+                empty_reason="design_unavailable",
+            )
+        used = {
+            str((t.workspace or {}).get("problem_id"))
+            for t in state.transcript
+            if t.role == "interviewer" and t.workspace
+        }
+        try:
+            picked = up.m08.pick_item(seed=str(row.id), exclude=sorted(used))
+            if picked is None:
+                return Selected(None, empty_reason="bank_exhausted")
+            opened = up.m08.open_session(str(picked["problem_id"]), str(row.candidate_id))
+        except UpstreamUnavailable as exc:
+            log.info("M06: M08 could not open a design round for %s: %s", row.id, exc)
+            return Selected(
+                None,
+                degraded={"M08": up.on_missing("M08")},
+                empty_reason="design_unavailable",
+            )
+        item = from_dict(
+            {
+                **picked,
+                # M08 sends no question id and no rubric. M06 gives the problem a stable id,
+                # and names the rubric only where M13 will take it (else: recorded, not sent).
+                "question_id": str(design_question_id(str(picked["problem_id"]))),
+                "rubric_round_type": DESIGN_ROUND_TYPE if design_scoring_on() else None,
+                "modality": "design",
+                "workspace": {
+                    "kind": "design",
+                    "problem_id": picked["problem_id"],
+                    "session_id": opened["session_id"],
+                    "embed_url": opened["embed_url"],
+                },
+            }
+        )
+        return Selected(item, {"reason": "m08_design", "problem_id": picked["problem_id"]})
+
     def _select_from_bank(
         self, row: InterviewSession, state: SessionState, now: datetime
     ) -> Selected:
@@ -2979,6 +3041,8 @@ class Engine:
             return self._closing_item(state, None)
         if segment is not None and segment.kind == "project":
             return self._select_a_claim(state)
+        if segment is not None and segment.modality == Modality.design:
+            return self._select_a_design(row, state)
         if segment is not None and segment.source == "revisit":
             return self._select_a_revisit(state)
         if segment is not None and segment.kind == "warmup" and state.track == planner.RESUME_TRACK:

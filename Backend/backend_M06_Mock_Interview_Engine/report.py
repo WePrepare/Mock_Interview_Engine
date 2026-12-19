@@ -20,10 +20,11 @@ from datetime import date, datetime
 from pydantic import BaseModel, Field
 
 from .contracts import (
+    DESIGN_NOT_SCORED,
     DRAFT_NOT_SCORED,
     JUDGED_CATEGORIES,
-    M05_OWNED,
     MISCONCEIVED,
+    SCORED_BY_M13,
     SessionStatus,
 )
 from .items import expected_statements, shorten
@@ -61,6 +62,7 @@ NOT_SCORED = {
     ),
     "template": "Not a scored question.",
     "m05_draft": DRAFT_NOT_SCORED,
+    "m08_problem": DESIGN_NOT_SCORED,
 }
 
 WARM_UP_SHARE = 0.25
@@ -787,7 +789,7 @@ def build(
             if p.get("new_question", p.get("probe_move") is None) or current is None:
                 item = p.get("item") or {}
                 source = p.get("question_source") or "template"
-                scored = bool(p.get("rubric_round_type")) and source in M05_OWNED
+                scored = bool(p.get("rubric_round_type")) and source in SCORED_BY_M13
                 current = QuestionReport(
                     question=item.get("stem") or p.get("text", ""),
                     source=source,

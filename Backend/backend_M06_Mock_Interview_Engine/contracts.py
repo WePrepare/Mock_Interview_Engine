@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from ai_core.versions import VersionStamp
@@ -36,6 +36,8 @@ QuestionSource = Literal[
     # never scored. 2026-10-07.
     "m05_draft",
     "m01_probe",
+    # A problem from M08's bank, asked on its canvas (modality `design`).
+    "m08_problem",
     "m09_reviewed",
     "local_fallback",
     "template",
@@ -45,6 +47,16 @@ QuestionSource = Literal[
 #: Sources whose items M05 owns: what M13 can resolve a package for, and what
 #: the ⚑ can ask M05 to exclude. `local_fallback` is M06's own backup set.
 M05_OWNED: frozenset[str] = frozenset({"m05_bank", "m05_fallback", "m05_draft"})
+#: A design round's question is M08's, not M05's, so M13 cannot look it up: M06 sends it with
+#: the request (`outbox.design_package`). Scored under this rubric, and only where M13 is
+#: configured to take it (`items.design_scoring_on`).
+DESIGN_ROUND_TYPE = "system_design"
+SCORED_BY_M13: frozenset[str] = M05_OWNED | {"m08_problem"}
+#: Why a design round has no score when M13 is not set up to take one, in the student's words.
+DESIGN_NOT_SCORED = (
+    "A system-design round: the design and what you said are in the notes, but this setup "
+    "cannot score a design yet."
+)
 #: Why a drafted item's answer has no score, in the student's words. One
 #: sentence, shared by the outbox that declines to send it and the notes.
 DRAFT_NOT_SCORED = (
@@ -114,6 +126,9 @@ class PlannedSegment(BaseModel):
     #: What M05 can actually fill for this segment, probed at plan time.
     rubric_round_types: list[str] = Field(default_factory=list)
     modality: Modality = Modality.verbal
+    #: A coding part where the candidate may use an AI assistant. Set per company or
+    #: round, because only some companies interview that way; off unless the round says so.
+    ai_assisted: bool = False
     #: `revisit` (2026-10-22): questions from the student's library, asked again.
     #: `m22_goal` (2026-11-12): a part of a goal interview, planned from
     #: M22's blueprint; its questions still come from M05's bank.
@@ -600,6 +615,8 @@ class TurnView(BaseModel):
     #: What a repeat of this question says. See graph._question_to_repeat.
     question_text: str | None = None
     modality: Modality = Modality.verbal
+    #: What opens beside the panel for this question (`design`: M08's canvas). None if spoken.
+    workspace: dict[str, Any] | None = None
     question_id: UUID | None = None
     question_source: QuestionSource | None = None
     rubric_round_type: str | None = None

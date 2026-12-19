@@ -154,6 +154,17 @@ export function useResumes() {
   });
 }
 
+/** What the student has drawn so far in the open design round, as text (M08, through M06: M08's key stays on the server). */
+export interface DesignSoFar {
+  design_text: string;
+  components: number;
+  sections: Record<string, string>;
+}
+
+export function fetchDesign(id: string): Promise<DesignSoFar> {
+  return api.get<DesignSoFar>(`/v1/interviews/${id}/design`);
+}
+
 export function useSession(id: string | undefined) {
   return useQuery({
     queryKey: m06Keys.session(id ?? "none"),

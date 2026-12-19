@@ -37,13 +37,16 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import panel
-from .contracts import InterviewPlan, Mode, PlannedSegment, SegmentKind
+from .contracts import InterviewPlan, Modality, Mode, PlannedSegment, SegmentKind
 from .modes import ModeConfig, mode_config
 
-#: What M06 can actually run today. `coding` needs M07 inside the room and
-#: `design` needs M08's canvas; neither runs here yet, so a round priced for one
-#: is dropped rather than quietly served as conversation — a student told "talk
-#: me through your solution" has not had a coding round.
+#: What M06 can actually run today. `coding` needs M07 AND coding questions: M05's
+#: bank has none, and M06 asks it for verbal items only, so a coding round would
+#: be served as conversation with an editor beside it — the student would be
+#: asked to talk about a technical problem and handed a code box. Until the bank
+#: has coding items and M06 asks for them, a round priced for coding is dropped,
+#: as is one for `design` (M08's canvas does not exist): a student told "talk me
+#: through your solution" has not had a coding round.
 SERVABLE_MODALITIES = frozenset({"verbal"})
 
 #: Why a modality is not servable, in the student's words. Keyed by M02's
@@ -55,7 +58,7 @@ MODALITY_BLOCKED = {
         "The coding part isn't run inside a mock interview yet, so it is left out here. "
         "Practise it in Live coding, where your code is run and judged."
     ),
-    "design": "The system-design round isn't built yet, so this part is left out.",
+    "design": "The system-design canvas isn't reachable right now, so this part is left out.",
 }
 
 #: The closing is reserved: never dropped by a re-plan or by the clock
@@ -116,6 +119,9 @@ class PlanInputs:
     #: Rubric round types M05 answered for at plan time (§6.1 step 5). Empty
     #: means M05 could not be asked; that is not the same as "nothing to ask".
     available_round_types: tuple[str, ...] = ()
+    #: M08 (the system-design canvas) answered at plan time. A `design` round is kept when it
+    #: did, and dropped with the usual sentence when it did not.
+    design_available: bool = False
     #: M01's risky or vague claims. A project segment exists only if there is
     #: at least one (day 6).
     claims: tuple[dict[str, Any], ...] = ()
@@ -249,6 +255,9 @@ FOCUS_UNSERVED = (
 
 def _blocked(inputs: PlanInputs, modality: str) -> str | None:
     """Why this round cannot run, or None. The sentence a student reads."""
+    if modality == "design":
+        # Its questions come from M08's own bank, not M05's, so M05's round types do not apply.
+        return None if inputs.design_available else MODALITY_BLOCKED["design"]
     if modality not in SERVABLE_MODALITIES:
         return MODALITY_BLOCKED.get(
             modality, f"The {modality} round isn't built yet, so this part is left out."
@@ -582,6 +591,14 @@ def _from_coverage(inputs: PlanInputs, mode: ModeConfig) -> list[PlannedSegment]
                 # M02's arithmetic, carried over rather than recomputed.
                 minutes=float(planned.get("minutes") or 0.0),
                 question_budget=int(planned.get("question_count") or 0),
+                # How this part is answered — what puts M07's workspace beside the
+                # panel for a coding round. M02's word, kept; one this module has
+                # never heard of is served as conversation, as before.
+                modality=(
+                    Modality(modality)
+                    if modality in Modality._value2member_map_
+                    else Modality.verbal
+                ),
                 requirement_ids=requirement_ids,
                 concept_ids=concepts,
                 # Asked under the tracks that hold the posting's concepts, the

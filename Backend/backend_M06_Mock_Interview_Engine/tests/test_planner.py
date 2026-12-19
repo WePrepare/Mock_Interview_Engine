@@ -194,10 +194,51 @@ def test_a_round_measured_only_behaviourally_is_a_behavioural_segment():
 
 
 @pytest.mark.gate
-def test_a_coding_round_is_dropped_and_owed_to_m02_as_skipped():
-    """M07 does not exist. Serving a coding round as conversation would tell
-    a student they had one; dropping it silently would leave M02's ledger
+def test_a_design_round_is_dropped_and_owed_to_m02_as_skipped():
+    """With M08's canvas unreachable. Serving a design round as conversation would
+    tell a student they had one; dropping it silently would leave M02's ledger
     believing those requirements are still coming."""
+    plan = planner.assemble(
+        inputs(
+            coverage=coverage(
+                rounds=[
+                    {
+                        "round_type": "design",
+                        "minutes": 24.0,
+                        "question_count": 2,
+                        "requirement_ids": ["R-3"],
+                    },
+                    {
+                        "round_type": "verbal",
+                        "minutes": 14.0,
+                        "question_count": 4,
+                        "requirement_ids": ["R-1"],
+                    },
+                ]
+            )
+        )
+    )
+    dropped = [s for s in plan.segments if s.dropped_reason is not None]
+    assert len(dropped) == 1
+    assert "system-design canvas isn't reachable" in dropped[0].dropped_reason
+
+    # It keeps its place in the plan, with its reason — the preview shows the
+    # before as well as the after.
+    assert dropped[0] in plan.segments
+    assert dropped[0] not in planner.live_segments(plan)
+    assert planner.skipped_requirements(plan) == ["R-3"]
+
+    # And the verbal round beside it is untouched.
+    live = [s for s in planner.live_segments(plan) if s.kind == "technical"]
+    assert [s.requirement_ids for s in live] == [["R-1"]]
+
+
+@pytest.mark.gate
+def test_a_coding_round_is_dropped_until_the_bank_has_coding_questions():
+    """M05 has no coding questions and M06 asks it for verbal ones only, so a kept
+    coding round would ask a behavioural question and open an editor beside it.
+    It is dropped, with its reason, and owed to M02 as skipped — and it still
+    carries its own modality, so the day coding is served it is recognisable."""
     plan = planner.assemble(
         inputs(
             coverage=coverage(
@@ -224,15 +265,16 @@ def test_a_coding_round_is_dropped_and_owed_to_m02_as_skipped():
     # It exists, at /code: the student is told where, never that it isn't built.
     assert "Live coding" in dropped[0].dropped_reason
 
+    assert dropped[0].modality.value == "coding"
+    assert dropped[0].ai_assisted is False
     # It keeps its place in the plan, with its reason — the preview shows the
     # before as well as the after.
     assert dropped[0] in plan.segments
     assert dropped[0] not in planner.live_segments(plan)
     assert planner.skipped_requirements(plan) == ["R-3"]
-
-    # And the verbal round beside it is untouched.
-    live = [s for s in planner.live_segments(plan) if s.kind == "technical"]
-    assert [s.requirement_ids for s in live] == [["R-1"]]
+    verbal = [s for s in planner.live_segments(plan) if s.kind == "technical"]
+    assert [s.requirement_ids for s in verbal] == [["R-1"]]
+    assert all(s.modality.value == "verbal" for s in verbal)
 
 
 def test_with_no_round_type_available_the_segment_says_so():
@@ -615,3 +657,35 @@ def test_a_focus_no_track_asks_about_is_left_out_and_says_why():
     part = next(s for s in plan.segments if s.title == "Focus: Led a team of 4")
     assert part.dropped_reason == planner.FOCUS_UNSERVED
     assert part.question_budget == 0
+
+
+def _design_and_verbal():
+    return coverage(
+        rounds=[
+            {"round_type": "design", "minutes": 24.0, "question_count": 2,
+             "requirement_ids": ["R-3"]},
+            {"round_type": "verbal", "minutes": 14.0, "question_count": 4,
+             "requirement_ids": ["R-1"]},
+        ]
+    )
+
+
+def test_a_design_round_is_kept_when_the_canvas_is_reachable():
+    plan = planner.assemble(inputs(coverage=_design_and_verbal(), design_available=True))
+    design = [s for s in plan.segments if s.modality.value == "design"]
+    assert len(design) == 1
+    assert design[0].dropped_reason is None
+    assert design[0].minutes == 24.0
+    assert not [s for s in plan.segments if s.dropped_reason]
+
+
+def test_a_design_round_does_not_need_the_question_bank():
+    """Its questions come from M08, so M05 having no round types must not drop it."""
+    plan = planner.assemble(
+        inputs(coverage=_design_and_verbal(), design_available=True, available_round_types=())
+    )
+    design = next(s for s in plan.segments if s.modality.value == "design")
+    assert design.dropped_reason is None
+    # the spoken round still needs M05, and says so
+    verbal = next(s for s in plan.segments if s.requirement_ids == ["R-1"])
+    assert verbal.dropped_reason is not None

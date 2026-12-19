@@ -20,6 +20,7 @@ from .base import (
     Memory,
     Questions,
     Resumes,
+    SystemDesign,
     UpstreamUnavailable,
 )
 from .fixtures import (
@@ -28,6 +29,7 @@ from .fixtures import (
     FixtureGoals,
     FixtureMemory,
     FixtureResumes,
+    FixtureSystemDesign,
     LocalQuestions,
 )
 from .live import (
@@ -37,6 +39,7 @@ from .live import (
     LiveMemory,
     LiveQuestions,
     LiveResumes,
+    LiveSystemDesign,
 )
 
 
@@ -52,6 +55,8 @@ class Upstreams:
     #: M22, Follow Your Goal (2026-11-12): goal-interview blueprints. Optional
     #: like every upstream; a fixture by default so older callers still build.
     m22: Goals = field(default_factory=FixtureGoals)
+    #: M08, the system-design canvas: where a design round's question and room come from.
+    m08: SystemDesign = field(default_factory=FixtureSystemDesign)
     #: module id -> is it usable right now. Cached by the registry in production.
     is_available: Callable[[str], bool] = lambda _module: True
     #: module id -> the student-facing sentence for when it is not.
@@ -89,6 +94,7 @@ def live_upstreams() -> Upstreams:
         m05=LiveQuestions(url("M05")),
         m13=LiveEvaluator(url("M13")),
         m22=LiveGoals(url("M22")),
+        m08=LiveSystemDesign(url("M08")),
         is_available=registry.is_available,
         on_missing=on_missing_sentence,
     )

@@ -13,10 +13,11 @@ has one, and the generic rung only when it does not.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from .phrasebook import GENERIC_RUNGS
 
@@ -73,6 +74,12 @@ class Item:
     parts: tuple[Part, ...] = ()
     #: The full stem as authored, when `stem` is only its first part.
     full_stem: str = ""
+    #: How this question is answered. `verbal` is conversation; `design` puts M08's
+    #: canvas beside the panel for as long as the question and its follow-ups last.
+    modality: str = "verbal"
+    #: What the screen needs to open that workspace (`design`: the embeddable canvas URL
+    #: and M08's session id). None for a spoken question.
+    workspace: dict[str, Any] | None = None
 
     @property
     def answer_key(self) -> list[str]:
@@ -224,6 +231,22 @@ def from_drill(drill: dict[str, Any]) -> Item:
     )
 
 
+#: Namespace for the ids M06 mints for M08's problems (M08 sends none, and M13 needs one).
+_DESIGN_NAMESPACE = UUID("6d6f636b-2d64-4573-8967-6e2d6d303800")
+
+
+def design_question_id(problem_id: str) -> UUID:
+    """One stable id per M08 problem: the same problem is the same question in every interview,
+    so M13's per-question history and the report's repeat detection treat it as one."""
+    return uuid5(_DESIGN_NAMESPACE, f"m08:problem:{problem_id}")
+
+
+def design_scoring_on() -> bool:
+    """Whether M13 will take a design round: it does so only for a caller holding M06's key,
+    so without the key a round is asked and recorded but not sent."""
+    return bool(os.environ.get("M06_M13_SERVICE_KEY"))
+
+
 def to_dict(item: Item) -> dict[str, Any]:
     """JSON-safe. Stored on the `question.asked` event, so the item behind an
     open question survives a restart without asking M05 again."""
@@ -250,6 +273,8 @@ def to_dict(item: Item) -> dict[str, Any]:
             for p in item.parts
         ],
         "full_stem": item.full_stem,
+        "modality": item.modality,
+        "workspace": item.workspace,
     }
 
 
@@ -277,6 +302,8 @@ def from_dict(data: dict[str, Any]) -> Item:
             for p in data.get("parts") or []
         ),
         full_stem=str(data.get("full_stem") or ""),
+        modality=str(data.get("modality") or "verbal"),
+        workspace=data.get("workspace") or None,
     )
 
 

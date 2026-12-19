@@ -61,10 +61,24 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: Frontend
+        working-directory: Mock_Interview_Engine/Frontend
     steps:
+      # Checked out under its own name, the way the platform lays repos side by side.
       - uses: actions/checkout@v4
         with:
+          path: Mock_Interview_Engine
+          persist-credentials: false
+      # Beside it: M07's coding workspace, which the interview stage mounts from source
+      # (`@ai/m07`, see src/coding.ts), and which has its own dependencies. The read token
+      # may not be granted this repo; then the next step stands in for it.
+      - id: m07
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          repository: WePrepare/Live_Coding
+          ref: main  # not the default branch: some repos default to `todo`, the plan
+          path: Live_Coding
+          token: ${{ secrets.WEPREPARE_READ_TOKEN }}
           persist-credentials: false
       # Private since 2026-12-02, and a run's own token reads only this repo. A read-only
       # token (fine-grained, Contents: read; this repo's secret) lets pip and npm fetch
@@ -77,12 +91,21 @@ jobs:
           for from in "https://github.com/" "ssh://git@github.com/" "git@github.com:"; do
             git config --global --add url."https://x-access-token:${READ_TOKEN}@github.com/".insteadOf "$from"
           done
+      - name: Stand in for M07 when it cannot be read
+        if: steps.m07.outcome != 'success'
+        run: |
+          echo "::warning title=M07 not checked out::WEPREPARE_READ_TOKEN cannot read WePrepare/Live_Coding, so this run typechecks and builds against ci/m07-stand-in.ts. It still catches M06 misusing M07's surface, not M07 changing it. Grant the token that repo to get the real check."
+          mkdir -p "$GITHUB_WORKSPACE/Live_Coding/ui/src"
+          cp ci/m07-stand-in.ts "$GITHUB_WORKSPACE/Live_Coding/ui/src/index.ts"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: Frontend/package-lock.json
+          cache-dependency-path: Mock_Interview_Engine/Frontend/package-lock.json
       - run: npm ci
+      - run: npm ci
+        if: steps.m07.outcome == 'success'
+        working-directory: Live_Coding/ui
       - run: npm run typecheck
       - run: npm test --if-present
       - run: npm run build
