@@ -137,6 +137,7 @@ import { DesignRoom } from "./DesignRoom";
 import { useInterviewStream } from "../stream";
 import type { HintOffer, PersonaCard, Session, TurnPart, TurnView } from "../types";
 import { Face } from "../ui/Face";
+import { StartError } from "./StartError";
 import { warmThought, warmUpcoming } from "../warm";
 
 type Voice = InterviewerVoice;
@@ -2582,6 +2583,12 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
             <Button onClick={() => start.mutate()} disabled={start.isPending}>
               {start.isPending ? "Starting…" : "Start"}
             </Button>
+            {/* 2026-12-20: a refused start said nothing here (R4 B4). */}
+            {start.isError && (
+              <div className="mt-4">
+                <StartError error={start.error} onRetry={() => start.reset()} />
+              </div>
+            )}
           </div>
         </section>
       ) : (

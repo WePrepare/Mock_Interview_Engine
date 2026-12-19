@@ -36,6 +36,7 @@ import {
 } from "../api";
 import type { PersonaCard, PlannedSegment } from "../types";
 import { Face } from "../ui/Face";
+import { StartError } from "./StartError";
 import { warmUpcoming } from "../warm";
 
 /**
@@ -507,13 +508,7 @@ export function PlanPreview({ sessionId }: { sessionId: string }) {
                   : `You can pause ${session.data?.flags.pauses_allowed} times, up to five minutes each`}
               </p>
             </div>
-            {start.isError && (
-              <ErrorNote
-                message="That didn't start."
-                detail={start.error instanceof Error ? start.error.message : undefined}
-                onRetry={() => start.reset()}
-              />
-            )}
+            {start.isError && <StartError error={start.error} onRetry={() => start.reset()} />}
           </section>
 
           <PanelStrip people={panelPeople} />

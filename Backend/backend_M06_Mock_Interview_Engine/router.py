@@ -77,6 +77,7 @@ from .engine import (
     AnswerRejected,
     Engine,
     SessionNotFound,
+    StudentKeyMissing,
     compiled_step,
     hint_offer,
     speaker,
@@ -92,6 +93,12 @@ from .public import public_event
 from .state import InvalidTransition, SessionState
 
 log = logging.getLogger("uvicorn.error")
+
+#: What a student with no saved key reads when an interview or viva would start (R4 B4).
+KEY_NEEDED = (
+    "Interviews run on your own free Groq key, and none is saved yet. "
+    "Add it in Settings, under \"Your AI key\", then start again."
+)
 
 router = APIRouter(
     prefix="/v1", tags=["M06 Mock Interview Engine"], dependencies=[Depends(enforce_access)]
@@ -1426,6 +1433,10 @@ def start_session(session_id: uuid.UUID, engine: Engine = Depends(get_engine)) -
         return session_out(engine.start(session_id))
     except SessionNotFound as exc:
         raise HTTPException(status_code=404, detail="No such session.") from exc
+    except StudentKeyMissing as exc:
+        # Before the first question, not after it: a planned session stays planned and
+        # starts as soon as the key is saved. A live one (a reconnect) is never refused.
+        raise HTTPException(status_code=409, detail=KEY_NEEDED) from exc
     except store.LiveSessionExists as exc:
         raise _live_conflict(exc) from exc
     except (InvalidTransition, store.ConcurrentWrite) as exc:
