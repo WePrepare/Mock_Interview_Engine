@@ -64,13 +64,12 @@ export function QuestionBankCard({ name, className = "" }: { name?: string; clas
 
   return (
     <section className={`panel p-6 ${className}`} aria-label="Your question bank">
-      <div className="flex items-center justify-between gap-3">
-        <p className="flex items-center gap-2 text-xs font-medium text-ink-faint">
-          <Icon name="document" size={14} />
-          Your question bank
-        </p>
-        <span className="text-[0.6875rem] text-ink-faint">{updatedLabel(data.updated_at)}</span>
-      </div>
+      {/* The date under the title: beside it, in a third of the row, it pushed the title onto two lines. */}
+      <p className="flex items-center gap-2 text-xs font-medium text-ink-faint">
+        <Icon name="document" size={14} />
+        Your question bank
+      </p>
+      <p className="mt-0.5 text-xs text-ink-faint">{updatedLabel(data.updated_at)}</p>
 
       <p className="mt-3 flex items-baseline gap-2">
         <span className="text-4xl font-semibold tracking-tight text-ink" data-numeric>
@@ -119,7 +118,7 @@ export function QuestionBankCard({ name, className = "" }: { name?: string; clas
           <DownloadGlyph />
           {state === "busy" ? "Preparing…" : "Download PDF"}
         </button>
-        <span className="font-mono text-[0.6875rem] text-ink-faint">{data.file_name}</span>
+        <span className="text-xs text-ink-faint" title={data.file_name}>To read offline or print</span>
       </div>
       {state === "failed" && (
         <p role="alert" className="mt-2 text-xs text-contested">

@@ -810,9 +810,9 @@ def _draw(state: _State) -> bytes:
         topMargin=TOP,
         bottomMargin=BOTTOM,
         title=title,
-        author="AI Interviewer",
+        author="WePrepare",
         subject="Every interview question met, with answers to revise from",
-        creator="AI Interviewer · M06 Mock Interview Engine",
+        creator="WePrepare",
         pageCompression=1,
     )
     whole = Frame(

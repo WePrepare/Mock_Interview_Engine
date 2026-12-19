@@ -87,7 +87,7 @@ function summaryText(data: SessionReport): string {
     lines.push(`${i + 1}. ${q.question}`);
     lines.push(`   ${q.status_label ?? "Not marked"}${topicName(q) ? ` · ${topicName(q)}` : ""}`);
   });
-  lines.push("", "Practised on AI Interviewer.");
+  lines.push("", "Practised on WePrepare.");
   return lines.join("\n");
 }
 
@@ -229,10 +229,28 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** "Your words" — the student's own quote under a point, never anyone else's. */
+/** "Your words" — the student's own quote under a point, never anyone else's.
+ *  2026-12-10: in the voice face on the mint highlight (the website's `.said`,
+ *  defined in the shell's theme), where it was 11 px of faint grey. */
 function Said({ text }: { text?: string }) {
   if (!text) return null;
-  return <p className="mt-0.5 text-2xs leading-relaxed text-ink-soft">You said “{text}”</p>;
+  return (
+    <span className="mt-1.5 block text-sm leading-[1.75] text-ink-soft">
+      <span className="mr-1.5 text-xs font-medium text-ink-faint">You said</span>
+      <span className="said">{text}</span>
+    </span>
+  );
+}
+
+/** What to do about a point — labelled, and set apart from the point itself. */
+function Fix({ text }: { text?: string }) {
+  if (!text) return null;
+  return (
+    <span className="mt-2 block border-l-2 border-brand pl-3 text-sm leading-relaxed text-ink">
+      <span className="block text-xs font-medium text-ink-faint">The fix</span>
+      {text}
+    </span>
+  );
 }
 
 /** The strong answer's points, each reached or not — the rubric with the
@@ -471,7 +489,7 @@ function QuestionCard({
 
       {answer && (
         <Section title="Your answer">
-          <blockquote className="turn-candidate whitespace-pre-wrap">{answer}</blockquote>
+          <blockquote className="turn-candidate font-voice whitespace-pre-wrap">{answer}</blockquote>
           {answers > 1 && (
             <p className="mt-1 text-2xs text-ink-faint">
               And {answers - 1} more answer{answers > 2 ? "s" : ""} to follow-ups — in the whole exchange below.
@@ -509,7 +527,7 @@ function QuestionCard({
                 <span>
                   {point.point}
                   <Said text={point.evidence} />
-                  {point.fix && <span className="mt-0.5 block text-sm text-ink">{point.fix}</span>}
+                  <Fix text={point.fix} />
                 </span>
               </li>
             ))}

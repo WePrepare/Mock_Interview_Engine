@@ -47,6 +47,22 @@ class InterviewSession(SQLModel, table=True):
     end_reason: str | None = None
 
 
+class IntegrityFollowup(SQLModel, table=True):
+    """A separate, unscored question, linked to the M18 signal it follows."""
+
+    __tablename__ = "m06_integrity_followup"
+
+    id: uuid.UUID = Field(primary_key=True)
+    session_id: uuid.UUID = Field(index=True)
+    integrity_session_id: uuid.UUID
+    source_turn_id: uuid.UUID
+    due_at: int
+    prompt: str
+    item: dict = Field(sa_column=Column(JSON))
+    answered_well: bool | None = None
+    delivered: bool = False
+
+
 class SessionEvent(SQLModel, table=True):
     """Append-only. `SessionState` is a fold over these rows (§6.8)."""
 
