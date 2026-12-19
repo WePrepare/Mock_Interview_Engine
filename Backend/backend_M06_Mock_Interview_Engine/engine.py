@@ -27,6 +27,7 @@ from datetime import datetime
 from types import SimpleNamespace
 from typing import Any
 
+from ai_core import student_keys
 from ai_core.timeutil import utcnow
 from ai_core.versions import VersionStamp
 from sqlmodel import Session, select
@@ -111,6 +112,22 @@ MAX_ANSWER_CHARS = 8000
 
 class SessionNotFound(Exception):
     pass
+
+
+class StudentKeyMissing(Exception):
+    """Students' own keys are required here, and this student has saved none."""
+
+
+def needs_student_key(candidate_id: object) -> bool:
+    """Would this session start with no model at all? (R4 B4, 2026-12-20.)
+
+    With STUDENT_KEYS=required a student with no saved key gets no interviewer and no
+    answer checker: the session wrapped up after one question "because the model kept
+    failing" and every answer came back "the answer checker was unavailable". Only M04's
+    own word counts: M04 down is "unreachable", not "none saved", and that session starts
+    as it always did.
+    """
+    return student_keys.required() and student_keys.lookup(candidate_id).reason == "none_saved"
 
 
 class AnswerRejected(Exception):
@@ -668,6 +685,8 @@ class Engine:
         row = self.row(session_id)
         state = self.state(session_id)
         if state.status is SessionStatus.planned:
+            if needs_student_key(row.candidate_id):
+                raise StudentKeyMissing(str(row.candidate_id))
             prefix = self._bootstrap(row, state)
             store.record(
                 self.db, row, "session.started", step="start", payload={"profile_prefix": prefix}
