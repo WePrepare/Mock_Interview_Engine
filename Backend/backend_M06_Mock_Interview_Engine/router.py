@@ -82,6 +82,7 @@ from .engine import (
     speaker,
     welcome_line,
 )
+from .erase import erase as erase_candidate_data
 from .llm import get_llm
 from .models import InterviewSession, LLMCall, SavedQuestion, SessionEvent
 from .modes import MODES, mode_config
@@ -801,6 +802,19 @@ def remove_from_library(
     if not memory.remove(db, _signed_in(principal), entry_id):
         raise HTTPException(status_code=404, detail="No such question in your library.")
     return Response(status_code=204)
+
+
+@router.delete("/interviews/candidate/{candidate_id}", tags=["rights"])
+def erase_candidate(
+    candidate_id: uuid.UUID,
+    principal: Principal | None = Depends(enforce_access),
+    db: Session = Depends(get_session),
+) -> dict:
+    """Settings' "Delete everything", M06's part: every interview, answer, note and library
+    entry held on this student, and their question-bank file. The student or an admin only."""
+    require_candidate(principal, candidate_id)
+    removed = erase_candidate_data(db, candidate_id)
+    return {"module": "M06", "candidate_id": str(candidate_id), "deleted": removed}
 
 
 # ── 2026-11-18: the question bank a student has discovered (`qbank/`) ─────────
