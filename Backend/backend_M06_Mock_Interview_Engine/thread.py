@@ -154,6 +154,7 @@ def context(state: SessionState, item: Item, answer: str) -> Context:
         seen_misconceptions=tuple(topic.misconceptions) if topic is not None else (),
         key_points={kp.id: kp.statement for kp in item.key_points},
         required=frozenset(kp.id for kp in item.key_points if kp.required),
+        answer=answer,
     )
 
 

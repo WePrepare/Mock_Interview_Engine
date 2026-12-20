@@ -131,11 +131,51 @@ def allowed_depth(persona_max: int, level: int) -> int:
     return max(1, min(DEPTH_CAP, persona_max + bonus))
 
 
-def angle_for(level: int, used: list[str], *, resume: bool = False) -> str:
-    """The next kind of follow-up in this question, never one it already used."""
+#: What an answer says when it has already covered an angle. "What does that cost you, compared with
+#: the alternative?" straight after an answer about the cost and the alternatives read as a script
+#: that had not listened (20 Dec live run, row 13). Whole words and phrases only; a miss costs
+#: nothing but the old behaviour.
+_COMPARES = r"compared (?:to|with)|instead of|rather than|versus|vs"
+_COVERED: dict[str, re.Pattern[str]] = {
+    "trade_off": re.compile(
+        rf"\b(trade[- ]?offs?|costs?|downsides?|drawbacks?|{_COMPARES})\b", re.IGNORECASE
+    ),
+    "alternative": re.compile(
+        rf"\b(alternatives?|another way|other options?|{_COMPARES})\b", re.IGNORECASE
+    ),
+    "edge_case": re.compile(
+        r"\b(edge cases?|corner cases?|empty|null|none|extreme|boundar(?:y|ies)|overflow)\b",
+        re.IGNORECASE,
+    ),
+    "failure": re.compile(
+        r"\b(fail(?:s|ed|ure|ures)?|break(?:s|ing)?|crash(?:es|ed)?|error cases?)\b", re.IGNORECASE
+    ),
+    "scale": re.compile(
+        r"\b(scal(?:e|es|ing|ability)|millions?|billions?|larger inputs?|big inputs?)\b",
+        re.IGNORECASE,
+    ),
+    "example": re.compile(
+        r"\b(for example|for instance|e\.g\.|an example|say we have)\b", re.IGNORECASE
+    ),
+    "measurement": re.compile(
+        r"\b(measured|benchmark(?:ed|s)?|profil(?:ed|ing)|latency|throughput)\b", re.IGNORECASE
+    ),
+}
+
+
+def covered_by(angle: str, answer: str) -> bool:
+    """Has this answer already said what that follow-up would ask?"""
+    pattern = _COVERED.get(angle)
+    return bool(pattern and answer and pattern.search(answer))
+
+
+def angle_for(level: int, used: list[str], *, resume: bool = False, answer: str = "") -> str:
+    """The next kind of follow-up in this question: never one it already used, and not one the
+    answer just covered."""
     order = RESUME if resume else (HARDER if level >= 1 else EASIER if level <= -1 else AS_ASKED)
     fresh = [a for a in order if a not in used]
-    return (fresh or list(order))[0]
+    new = [a for a in fresh if not covered_by(a, answer)]
+    return (new or fresh or list(order))[0]
 
 
 def selection_offset(level: int) -> float:
