@@ -34,6 +34,7 @@ import {
   useResumes,
   useTracks,
 } from "../api";
+import { startLabel } from "../planCopy";
 import { MockTargetsContext } from "../targets";
 import type { Mode, ResumeOption, SessionSummary, TrackOption } from "../types";
 
@@ -743,7 +744,7 @@ export function MockHome() {
                 disabled={create.isPending}
                 className="start-plan flex h-12 items-center justify-center gap-3 rounded-lg px-6 text-sm font-semibold disabled:opacity-50"
               >
-                {create.isPending ? "Building your plan…" : "Start practice interview"}
+                {create.isPending ? "Building your plan…" : startLabel(mode)}
                 <Fig name="arrow-right-lg" size={17} />
               </button>
             </section>
@@ -901,7 +902,7 @@ export function MockHome() {
                 disabled={create.isPending}
                 className="start-plan flex h-[50px] w-full items-center justify-center gap-3 rounded-lg px-5 text-sm font-semibold disabled:opacity-50"
               >
-                {create.isPending ? "Building your plan…" : "Start practice interview"}
+                {create.isPending ? "Building your plan…" : startLabel(mode)}
                 <Fig name="arrow-right-lg" size={17} />
               </button>
             )}

@@ -64,7 +64,7 @@ from ..items import Item
 from ..ladder import LadderConfig, Outcome, decide
 from ..llm import LLMResult
 from ..personas import Persona
-from ..phrasebook import REACTIONS
+from ..phrasebook import REACTIONS, goodbye
 from ..projection import project_for_interviewer
 from ..state import SessionState
 
@@ -267,7 +267,10 @@ _CLOSING_TALK = frozenset(
     "no nope nah nothing none not really question questions for now else from me my "
     "side that's thats that is all it everything i i'm im am good fine okay ok so well "
     "thanks thank you very much yeah actually at the moment right think don't dont do "
-    "know sure idea can't cant of any anything sir ma'am maam".split()
+    "know sure idea can't cant of any anything sir ma'am maam "
+    # "Thank you both for your time." was filed as a question and answered "The report will
+    # walk through it" (20 Dec live run, row 16).
+    "both your time everyone everybody guys appreciate today".split()
 )
 
 
@@ -1287,7 +1290,7 @@ def build(deps: Deps):
             or inp.state.closing_asked >= MAX_CLOSING_QUESTIONS
             or inp.state.time_remaining_s(inp.now) <= 0
         ):
-            text = f"{reply} {lines.session_close}"
+            text = f"{reply} {goodbye(lines, inp.state.time_remaining_s(inp.now))}"
             _emit(text)
             out |= {"finish": "plan_complete", "utterance": Utterance(text, "template")}
             return out
@@ -1318,6 +1321,10 @@ def build(deps: Deps):
         lead = seated[0] if seated else owner
         closing = lead.said()
         parts: list[tuple[str, str]] = []
+        # "That's time" only when it is: a plan that finished early, or a student with nothing to
+        # ask, left minutes on the clock (row 16).
+        time_left = inp.state.time_remaining_s(inp.now)
+        bye = closing.session_close if reason == "time" else goodbye(closing, time_left)
         if outcome is not None:
             if outcome.move.graceful or outcome.ceiling is not None:
                 exit_line = Interviewer.exit_then(
@@ -1326,12 +1333,12 @@ def build(deps: Deps):
             else:
                 # "Let's move on" with nothing to move on to read oddly before
                 # goodbye; an answer that moved on gets its acknowledgement.
-                exit_line = _acknowledgement(inp.state, owner, outcome, closing.session_close)
+                exit_line = _acknowledgement(inp.state, owner, outcome, bye)
             parts.append((owner.id, exit_line))
         if reason == "time":
             parts.append((lead.id, closing.time_up))
         parts.append(
-            (lead.id, closing.drill_close if inp.state.kind == "drill" else closing.session_close)
+            (lead.id, closing.drill_close if inp.state.kind == "drill" else bye)
         )
         utterance = _voiced(Utterance("", "template"), parts)
         utterance.question = None

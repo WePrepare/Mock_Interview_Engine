@@ -83,7 +83,9 @@ def test_nothing_to_ask_closes_straight_away(db):
     engine, row = reach_the_closing(db)
     state = say(engine, row, "No, thanks.")
     assert state.status is SessionStatus.ended
-    assert last_line(state).startswith("Okay. That's time.")
+    # 30 minutes were booked and almost all are left: it is not "time" (20 Dec live run, row 16).
+    assert last_line(state).startswith("Okay. Thanks.")
+    assert "That's time" not in last_line(state)
     assert state.closing_questions == []
 
 

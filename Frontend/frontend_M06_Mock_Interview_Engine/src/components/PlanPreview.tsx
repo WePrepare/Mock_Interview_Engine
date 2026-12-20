@@ -34,6 +34,7 @@ import {
   useSession,
   useStart,
 } from "../api";
+import { trackSubtitle, trackTitle } from "../planCopy";
 import type { PersonaCard, PlannedSegment } from "../types";
 import { Face } from "../ui/Face";
 import { StartError } from "./StartError";
@@ -257,12 +258,6 @@ function SegmentRow({
   );
 }
 
-/** The picked track's name, as the plan's own part calls it. */
-function trackTitle(track: string, segments: { title: string; rubric_round_types?: string[] }[]): string {
-  const part = segments.find((s) => s.rubric_round_types?.length === 1 && s.rubric_round_types[0] === track);
-  return part?.title ?? track.replace(/_verbal$/, "").replace(/_/g, " ");
-}
-
 /** The panel's opening, made ahead by M11 while the plan is read. */
 async function prepareOpening(sessionId: string, cards: PersonaCard[]): Promise<void> {
   try {
@@ -359,9 +354,7 @@ export function PlanPreview({ sessionId }: { sessionId: string }) {
     : segments.some((s) => s.title.startsWith("Focus: "))
       ? "Built around the topic you chose."
       : built?.track
-        ? `Every question is on ${trackTitle(built.track, segments)}, the track you picked${
-            built.resume_included ? ", with a part on your resume" : ""
-          }.`
+        ? trackSubtitle(trackTitle(built.track, segments), Boolean(built.resume_included))
         : "A mix of topics — pick a track, a job description or a drive and the plan follows it.";
   const longest = Math.max(1, ...live.map((x) => x.minutes));
 
