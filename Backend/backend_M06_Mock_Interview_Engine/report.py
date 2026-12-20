@@ -47,8 +47,8 @@ SKIPPED_LEFT = (
 
 #: A resume question in a mock: not a drill, so it is not called one.
 RESUME_NOT_SCORED = (
-    "A question about your own resume — not scored: only questions from the bank have a "
-    "rubric to mark against."
+    "A question about your own resume — no rubric score, since only questions from the bank have "
+    "a rubric to mark against. The notes still say whether the claim held up."
 )
 
 NOT_SCORED = {

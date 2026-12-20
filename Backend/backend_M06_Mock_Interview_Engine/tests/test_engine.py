@@ -192,7 +192,10 @@ def test_a_mock_runs_to_its_budget_and_closes(db):
     assert state.status is SessionStatus.ended
     assert state.end_reason == "plan_complete"
     assert state.questions_asked == 3 == question_budget(state)
-    assert interviewer_lines(state)[-1].endswith("That's time. Your report is being prepared.")
+    # The plan ran out of questions, not the clock (8 minutes booked): it is not "time" (row 16).
+    closing = interviewer_lines(state)[-1]
+    assert closing.endswith("Your report is being prepared.")
+    assert "That's time" not in closing
 
 
 def test_rule_verdicts_never_reach_m05(db):

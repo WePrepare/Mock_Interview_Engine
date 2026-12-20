@@ -430,7 +430,7 @@ def _resume_segment(
         source="m01_claims",
         rationale=(
             "Every line here is yours: what you built, why you built it that way, and how you "
-            "know it worked. Not scored — the notes say which claims held up."
+            "know it worked. No rubric score — but the notes still say which claims held up."
         ),
     )
 
@@ -569,7 +569,8 @@ def _project_segment(
         source="m01_claims",
         rationale=(
             "Lines from the resume you chose that an interviewer would push on. "
-            "Not scored — M13 scores questions from the bank."
+            "No rubric score, since only bank questions have one — "
+            "but the notes still say which claims held up."
         ),
     )
 

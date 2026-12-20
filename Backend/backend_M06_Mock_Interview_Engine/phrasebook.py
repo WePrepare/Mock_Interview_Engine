@@ -45,6 +45,9 @@ class Lines:
     drill_open: str
     drill_close: str
     session_close: str
+    #: The goodbye when the interview ends with time still on the clock. "That's time" there was
+    #: wrong: said with 9 minutes left after "No, that is all, thank you" (20 Dec live run, row 16).
+    session_close_early: str
     time_up: str
     #: §3.2.3 — the line between two rounds. Trap: "the transition between
     #: rounds is where immersion breaks. A hard cut from DSA to HR feels like
@@ -167,6 +170,7 @@ LINES: dict[Register, Lines] = {
         drill_open="Let's practise defending one line from your resume. Two minutes, no score.",
         drill_close="That's the drill. Your notes are ready.",
         session_close="That's time. Thanks — I'm putting your notes together now.",
+        session_close_early="Thanks for your time. I'm putting your notes together now.",
         time_up="We're at time, so I'll stop us here.",
         bridge="Alright — let's switch gears.",
         bridge_to="Alright — let's switch gears. Next up: {topic}.",
@@ -230,6 +234,7 @@ LINES: dict[Register, Lines] = {
         drill_open="We'll go through one claim from your resume. Two minutes, not scored.",
         drill_close="That's the drill.",
         session_close="That's time. Your report is being prepared.",
+        session_close_early="Thanks. Your report is being prepared.",
         time_up="We're at time.",
         bridge="Let's move to the next part.",
         bridge_to="Let's move to the next part: {topic}.",
@@ -291,6 +296,7 @@ LINES: dict[Register, Lines] = {
         drill_open="One claim from your resume. Two minutes. Not scored.",
         drill_close="Done.",
         session_close="That's time. Report's being prepared.",
+        session_close_early="Thanks. Report's being prepared.",
         time_up="Time.",
         bridge="Moving on.",
         bridge_to="Moving on. {topic}.",
@@ -600,3 +606,12 @@ __all__ = [
     "Register",
     "lines",
 ]
+
+
+#: Under this many seconds left, the goodbye may say "that's time".
+CLOSE_AS_TIME_S = 90.0
+
+
+def goodbye(lines: Lines, time_left_s: float) -> str:
+    """The closing line: "That's time" only when it is nearly so."""
+    return lines.session_close if time_left_s <= CLOSE_AS_TIME_S else lines.session_close_early
