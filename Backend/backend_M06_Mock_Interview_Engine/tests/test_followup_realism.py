@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
-from backend_M06_Mock_Interview_Engine import difficulty
-from backend_M06_Mock_Interview_Engine.engine import NO_GENERIC_RUNGS, ladder_config
+from backend_M06_Mock_Interview_Engine import difficulty, planner, store
+from backend_M06_Mock_Interview_Engine.engine import (
+    NO_GENERIC_RUNGS,
+    WARMUP_MAX_DEPTH,
+    ladder_config,
+)
 from backend_M06_Mock_Interview_Engine.ladder import Context, LadderConfig, decide
 
 from .day10 import make, rounds_plan, session
+from .stubs import BankQuestions, NoClaims, StubLLM, verdict
 from .test_ladder import ladder, own_to, v
+from .test_modes import live
+from .test_modes import make as make_engine
 
 THREE_ROUNDS = rounds_plan(("r1", 4, 8.0), ("r2", 2, 4.0), ("r3", 2, 4.0))
 
@@ -93,3 +100,37 @@ def test_a_round_still_gets_its_generic_rungs():
         ladder(2), v(), config=LadderConfig(), has_own_rung=own_to(2), ctx=Context(topic_level=0)
     )
     assert out.move.kind == "rung" and out.move.depth == 3
+
+
+# ── row 12: and it asks one follow-up at most ───────────────────────────────
+
+
+def test_a_warmup_asks_at_most_one_follow_up(db):
+    """"One question to get talking": a round's depth is not the warm-up's."""
+    engine = make(db, plan=THREE_ROUNDS)
+    row = session(engine, mode="final_boss", minutes=30)
+    state = engine.state(row.id)
+    assert ladder_config(_warmup(state)).max_depth == WARMUP_MAX_DEPTH == 1
+    assert ladder_config(_technical(state)).max_depth == 5
+
+
+def test_the_resume_opener_keeps_its_own_depth(db):
+    engine = make(db, plan=THREE_ROUNDS)
+    row = session(engine, mode="final_boss", minutes=30)
+    state = engine.state(row.id).model_copy(update={"track": planner.RESUME_TRACK})
+    assert ladder_config(_warmup(state)).max_depth == 5
+
+
+def test_a_live_warmup_stops_after_one_follow_up(db):
+    """The live run's warm-up asked five follow-ups; the same held answer now gets one."""
+    engine = make_engine(db, llm=StubLLM([verdict(band="at")]), m05=BankQuestions(), m01=NoClaims())
+    row = live(engine, "final_boss")
+    start = engine.state(row.id).questions_asked
+    for _ in range(8):
+        state = engine.state(row.id)
+        if state.open_turn_id is None or state.questions_asked != start:
+            break
+        engine.answer(row.id, state.open_turn_id, "It hashes to a bucket and reads it.")
+    asked = [e for e in store.events_for(db, row.id) if e.kind == "question.asked"]
+    first = [e for e in asked if int(e.payload.get("segment_index") or 0) == 0] or asked
+    assert max(int(e.payload.get("probe_depth") or 0) for e in first) <= 1

@@ -184,6 +184,7 @@ def test_the_reading_holds_back_the_closing(db):
     )
 
 
+@pytest.mark.usefixtures("lift_warmup_cap")
 def test_ahead_of_schedule_goes_one_deeper_from_then_on(db):
     """§6.9: "if ahead_of_schedule: allow one extra depth level" — for the
     rest of the session, not one round: the 70% check runs before the step's

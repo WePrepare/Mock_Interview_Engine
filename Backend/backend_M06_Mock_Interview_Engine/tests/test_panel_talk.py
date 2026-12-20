@@ -197,6 +197,7 @@ def cut_ins(state, who: str):
     return [t for t in asked(state) if t.speaker_id == who and t.probe_move == "rung"]
 
 
+@pytest.mark.usefixtures("lift_warmup_cap")
 def test_an_expert_comes_in_once_a_round_and_the_asker_takes_it_back(db, stack_expert):
     engine, row = session(db, llm=StubLLM([verdict(band="at")] * 60))
     state = run(engine, row, HELD, until=lambda s: bool(cut_ins(s, stack_expert.id)), limit=8)
