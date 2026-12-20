@@ -308,6 +308,11 @@ def _restates_a_steelman(state: SessionState, move) -> bool:
     return bool(last is not None and last.deliberately_false)
 
 
+#: A budget of generic rungs that no topic bonus can lift above zero: the ladder moves on at the
+#: first rung a question has no wording of its own for.
+NO_GENERIC_RUNGS = -1
+
+
 def ladder_config(state: SessionState) -> LadderConfig:
     """The ladder's rules for this state — the persona's depth, the mode's
     hints and steelman flag.
@@ -336,12 +341,29 @@ def ladder_config(state: SessionState) -> LadderConfig:
         and not state.ladder_is_retry
         and not any(t.deliberately_false for t in state.transcript)
     )
+    generic = who.max_generic_rungs
+    segment = (
+        next((s for s in state.plan.segments if s.index == state.current_segment), None)
+        if state.plan is not None
+        else None
+    )
+    if (
+        segment is not None
+        and segment.kind == "warmup"
+        and state.track != planner.RESUME_TRACK
+    ):
+        # The warm-up is "one question to get talking". It ran five follow-ups and the last two
+        # were generic templates ("What happens at the edges...") unrelated to the answer (20 Dec
+        # live run, row 12). It asks what its question has of its own and then stops; the generic
+        # fallback rungs are for the rounds. The resume opener keeps its own: those are about
+        # what the student built.
+        generic = NO_GENERIC_RUNGS
     return LadderConfig(
         steelman_enabled=steelman,
         steelman_rate=mode.steelman_rate,
         hints_available=mode.hints and who.hints_available,
         max_depth=min(who.max_depth + extra, DEPTH_CAP),
-        max_generic_rungs=who.max_generic_rungs,
+        max_generic_rungs=generic,
         # Final Boss keeps going until the reasoning runs out (FR-6.9): a
         # simpler question is a rescue it does not offer.
         simplify=state.mode != "final_boss",

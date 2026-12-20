@@ -143,6 +143,8 @@ class Context:
     #: The question's key points, id → statement (for `probe_missing`).
     key_points: dict[str, str] = field(default_factory=dict)
     required: frozenset[str] = frozenset()
+    #: The answer being judged, so a follow-up does not ask what it already said.
+    answer: str = ""
 
 
 @dataclass(frozen=True)
@@ -458,7 +460,9 @@ def decide(
                 left="held",
                 reason="held, and nothing deeper worth asking on this question",
             )
-    angle = difficulty.angle_for(ctx.topic_level, ladder.angles, resume=config.resume)
+    angle = difficulty.angle_for(
+        ctx.topic_level, ladder.angles, resume=config.resume, answer=ctx.answer
+    )
     harder = " (harder: the topic is going well)" if ctx.topic_level >= 1 else ""
     return Outcome(
         Move(
