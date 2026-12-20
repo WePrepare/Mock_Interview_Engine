@@ -135,6 +135,7 @@ import { codingBufferId, codingRequestFromTurn, fencedAnswer, isCodingQuestion, 
 import { designAnswer, designUnavailableAnswer, designWorkspaceOf } from "../design";
 import { DesignRoom } from "./DesignRoom";
 import { useInterviewStream } from "../stream";
+import { announcement } from "../announce";
 import type { HintOffer, PersonaCard, Session, TurnPart, TurnView } from "../types";
 import { Face } from "../ui/Face";
 import { StartError } from "./StartError";
@@ -2290,8 +2291,6 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
   // in a polite live region. The transcript itself is not live — announcing
   // the whole conversation on every change would bury the question.
   const lastTurn = [...data.transcript].reverse().find((turn) => turn.role === "interviewer");
-  const lastLine = lastTurn?.text ?? "";
-  const lastAsker = lastTurn?.speaker_id ? nameOf(lastTurn.speaker_id) : who;
   // Whose face is lit: the part being heard says who is speaking.
   const partSpeaker = new Map(
     data.transcript.flatMap((turn) =>
@@ -2595,7 +2594,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
         <>
           <h1 className="sr-only">Interview with {who}</h1>
           <p className="sr-only" aria-live="polite">
-            {lastLine ? `${lastAsker} asks: ${lastLine}` : ""}
+            {announcement(lastTurn, nameOf, who)}
           </p>
           <StatusStrip
             session={data}
