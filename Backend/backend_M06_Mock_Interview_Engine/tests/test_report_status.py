@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
+
 from backend_M06_Mock_Interview_Engine import adapters, report, store
 from backend_M06_Mock_Interview_Engine.engine import Engine, ThetaCache
 
@@ -224,6 +226,7 @@ def test_a_vague_follow_up_does_not_mark_missed_points_covered(db):
     assert any(missed in line for line in q.study) or q.study, q.study
 
 
+@pytest.mark.usefixtures("lift_warmup_cap")
 def test_incomplete_with_nothing_named_missing_marks_no_point_either_way(db):
     """Live, 2026-10-29: correct_incomplete came back with an empty list of
     misses, twice. Crediting every point would tick what the write-up says

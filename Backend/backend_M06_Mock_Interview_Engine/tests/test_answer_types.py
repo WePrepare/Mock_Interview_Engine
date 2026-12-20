@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
 from sqlmodel import select
 
 from backend_M06_Mock_Interview_Engine import adapters, store
@@ -124,6 +125,7 @@ def test_a_wrong_answer_that_stands_is_left_honestly_and_remembered_as_hard(db):
 # ── a right answer goes further, in its own topic only ───────────────────
 
 
+@pytest.mark.usefixtures("lift_warmup_cap")
 def test_two_right_answers_raise_the_topic_and_m05_is_told_for_that_topic_only(db):
     engine, row = live(db, RIGHT, RIGHT, RIGHT)
     for _ in range(2):

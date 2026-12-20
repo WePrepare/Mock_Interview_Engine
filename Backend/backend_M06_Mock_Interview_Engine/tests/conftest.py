@@ -138,3 +138,14 @@ def admin() -> dict[str, str]:
 @pytest.fixture
 def as_student(candidate_id):
     return student(candidate_id)
+
+
+@pytest.fixture
+def lift_warmup_cap(monkeypatch):
+    """For a test about a persona's or a mode's depth that happens to measure it on the first
+    question, which is the warm-up: the warm-up's own one-follow-up cap (20 Dec live run, row
+    12) is pinned in `test_followup_realism.py`, not here."""
+    from backend_M06_Mock_Interview_Engine import engine as engine_module
+    from backend_M06_Mock_Interview_Engine.ladder import DEPTH_CAP
+
+    monkeypatch.setattr(engine_module, "WARMUP_MAX_DEPTH", DEPTH_CAP)

@@ -166,6 +166,7 @@ def test_every_other_mode_offers_hints(db):
         assert hint_offer(engine.state(row.id)).available is True, mode
 
 
+@pytest.mark.usefixtures("lift_warmup_cap")
 def test_the_ladder_goes_as_deep_as_the_persona(db):
     """Final Boss goes to the cap; Practice stops at two follow-ups."""
     depths = {}
@@ -181,6 +182,7 @@ def test_the_ladder_goes_as_deep_as_the_persona(db):
     assert depths["practice"] == 2
 
 
+@pytest.mark.usefixtures("lift_warmup_cap")
 def test_practice_stops_after_two_follow_ups_and_final_boss_does_not(db):
     """The same answer, held at every rung, in two modes."""
     reached = {}

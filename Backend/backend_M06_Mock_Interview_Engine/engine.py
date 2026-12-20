@@ -312,6 +312,10 @@ def _restates_a_steelman(state: SessionState, move) -> bool:
 #: first rung a question has no wording of its own for.
 NO_GENERIC_RUNGS = -1
 
+#: Follow-ups a warm-up may ask: "one question to get talking" is one question and at most one
+#: follow-up on it, not a round (20 Dec live run, row 12: five follow-ups on the warm-up question).
+WARMUP_MAX_DEPTH = 1
+
 
 def ladder_config(state: SessionState) -> LadderConfig:
     """The ladder's rules for this state — the persona's depth, the mode's
@@ -342,6 +346,7 @@ def ladder_config(state: SessionState) -> LadderConfig:
         and not any(t.deliberately_false for t in state.transcript)
     )
     generic = who.max_generic_rungs
+    depth = min(who.max_depth + extra, DEPTH_CAP)
     segment = (
         next((s for s in state.plan.segments if s.index == state.current_segment), None)
         if state.plan is not None
@@ -358,11 +363,12 @@ def ladder_config(state: SessionState) -> LadderConfig:
         # fallback rungs are for the rounds. The resume opener keeps its own: those are about
         # what the student built.
         generic = NO_GENERIC_RUNGS
+        depth = min(depth, WARMUP_MAX_DEPTH)
     return LadderConfig(
         steelman_enabled=steelman,
         steelman_rate=mode.steelman_rate,
         hints_available=mode.hints and who.hints_available,
-        max_depth=min(who.max_depth + extra, DEPTH_CAP),
+        max_depth=depth,
         max_generic_rungs=generic,
         # Final Boss keeps going until the reasoning runs out (FR-6.9): a
         # simpler question is a rescue it does not offer.
