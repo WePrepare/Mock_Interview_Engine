@@ -386,7 +386,16 @@ def _framing(state: SessionState, now: datetime) -> str:
     if state.kind == "drill":
         return "A two-minute drill on one line from your resume. Not scored — it's practice."
     if state.end_reason == "ended_by_student" and planned and used < WARM_UP_SHARE * planned:
-        # EC-6.10: framed as a warm-up, not a failure.
+        # EC-6.10: framed as a warm-up, not a failure — but only when it WAS
+        # one. With technical answers marked, "nothing here counts against
+        # you" was untrue (21 Dec live run, rows 61 and 129).
+        answered = {
+            t.question_id
+            for t in state.transcript
+            if t.role == "candidate" and t.question_id
+        }
+        if len(answered) >= 2:
+            return "A short session. Here's how the questions you answered went."
         return "A short warm-up. Nothing here counts against you — come back for a full session."
     if not state.is_final:
         return "This interview is still in progress."
@@ -991,6 +1000,15 @@ def build(
             KeyPointCheck(statement=statement, covered=_covered(question.status, kp, checklist))
             for kp, statement in key_points.items()
         ]
+        if question.status == "partial" and question.key_points and all(
+            k.covered is True for k in question.key_points
+        ):
+            # "Part was missing" beside a list where every point says "you
+            # covered this" read as a contradiction (21 Dec live run, row 33).
+            # What fell short was a follow-up, and the note says so.
+            question.status_detail = (
+                "Every point of a strong answer was there, but a follow-up didn't fully hold."
+            )
         # Nothing was said, so everything a strong answer covers is what to learn.
         unmet = (
             list(key_points)

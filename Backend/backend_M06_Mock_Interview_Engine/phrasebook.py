@@ -191,7 +191,9 @@ LINES: dict[Register, Lines] = {
         ),
         closing_more="Anything else you'd like to ask?",
         closing_none="No problem at all.",
-        welcome_back="Welcome back — we were on question {n} of {topic}. Ready to keep going?",
+        welcome_back=(
+            "Welcome back — we were on {topic}, question {n} in that part. Ready to keep going?"
+        ),
         welcome_back_closing="Welcome back — we were at your questions for me.",
         idle_first="Take your time — thinking out loud is fine too.",
         idle_second="No rush. Even a first step is a fine place to start.",
@@ -253,7 +255,7 @@ LINES: dict[Register, Lines] = {
         closing_ack="That's one to ask the real panel — I've put it in your notes.",
         closing_more="Anything else?",
         closing_none="Okay.",
-        welcome_back="Welcome back. We were on question {n} of {topic}.",
+        welcome_back="Welcome back. We were on {topic}, question {n} in that part.",
         welcome_back_closing="Welcome back. We were at your questions for me.",
         idle_first="Take your time.",
         idle_second="A first step is a fine place to start.",
@@ -313,7 +315,7 @@ LINES: dict[Register, Lines] = {
         closing_ack="Ask the real panel that one. It's in your notes.",
         closing_more="Anything else?",
         closing_none="Fine.",
-        welcome_back="Back. Question {n} of {topic}.",
+        welcome_back="Back. {topic}, question {n} in that part.",
         welcome_back_closing="Back. Your questions.",
         idle_first="Take a moment if you need it.",
         idle_second="Start with what you know.",

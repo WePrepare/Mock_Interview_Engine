@@ -173,12 +173,12 @@ def test_the_welcome_says_which_question_of_which_round(db):
     say(engine, row, "I don't know")  # its first question; the second opens
     state = engine.state(row.id)
     line = welcome_line(state)
-    assert "question 2 of Data structures" in line
+    assert "Data structures, question 2 in that part" in line
 
 
 def test_the_welcome_at_the_warm_up_and_at_the_closing(db):
     engine, row, clock = live(db)
-    assert "of the warm-up" in welcome_line(engine.state(row.id))
+    assert "the warm-up, question 1" in welcome_line(engine.state(row.id))
     for _ in range(6):
         state = engine.state(row.id)
         if state.transcript[-1].question_source == "closing":
