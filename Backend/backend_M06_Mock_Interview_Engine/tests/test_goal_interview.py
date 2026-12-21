@@ -106,5 +106,6 @@ def test_the_session_list_says_which_goal_configuration_it_was(db):
     store.record(db, goal, "session.aborted", step="abort", payload={"reason": "test"})
     plain, _ = store.create_session(db, candidate_id=candidate, kind="mock", mode="mock",
                                     minutes=30)
-    listed = {str(s.id): s.goal_config_id for s in _summaries(store.sessions_for(db, candidate))}
+    rows = store.sessions_for(db, candidate)
+    listed = {str(s.id): s.goal_config_id for s in _summaries(db, rows)}
     assert listed == {str(goal.id): CONFIG, str(plain.id): None}
