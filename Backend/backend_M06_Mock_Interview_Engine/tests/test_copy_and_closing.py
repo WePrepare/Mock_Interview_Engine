@@ -119,3 +119,38 @@ def test_a_short_session_with_answers_is_not_called_a_warm_up(db):
     assert len(answered - {None}) >= 2
     framing = report._framing(state, utcnow())
     assert framing == "A short session. Here's how the questions you answered went."
+
+
+def test_one_answer_past_the_warm_up_is_not_called_a_warm_up(db):
+    """21 Dec live run, row 61: one technical question asked and marked, then
+    "A short warm-up. Nothing here counts against you"."""
+    from ai_core.timeutil import utcnow
+
+    from backend_M06_Mock_Interview_Engine import adapters, store
+    from backend_M06_Mock_Interview_Engine.engine import Engine, ThetaCache
+    from backend_M06_Mock_Interview_Engine.llm import NullLLM
+
+    from .stubs import BankQuestions, NoClaims
+
+    engine = Engine(
+        db=db,
+        upstreams=adapters.fixture_upstreams(m05=BankQuestions(), m01=NoClaims()),
+        llm=NullLLM(),
+        thetas=ThetaCache(),
+    )
+    row, _ = store.create_session(
+        engine.db, candidate_id=uuid.uuid4(), kind="mock", mode="mock", minutes=30
+    )
+    engine.start(row.id)
+    say(engine, row, "A hash map stores keys in buckets chosen by a hash function.")
+    state = engine.end(row.id, "ended_by_student")
+    technical = next(s.index for s in state.plan.segments if s.kind != "warmup")
+    answer = next(t for t in state.transcript if t.role == "candidate" and t.question_id)
+    in_warmup = state.model_copy(deep=True)
+    for seg in in_warmup.plan.segments:
+        seg.kind = "warmup"
+    assert report._framing(in_warmup, utcnow()).startswith("A short warm-up")
+    answer.segment_index = technical
+    assert report._framing(state, utcnow()) == (
+        "A short session. Here's how the questions you answered went."
+    )

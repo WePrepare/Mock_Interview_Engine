@@ -8,7 +8,7 @@
  */
 import type { TurnPart, TurnView } from "./types";
 
-type Said = Pick<TurnView, "text" | "speaker_id" | "parts">;
+type Said = Pick<TurnView, "text" | "speaker_id" | "parts"> & { question_id?: string | null };
 
 export function announcement(turn: Said | undefined, nameOf: (id: string) => string, fallbackName: string): string {
   if (!turn || !turn.text) return "";
@@ -24,5 +24,9 @@ export function announcement(turn: Said | undefined, nameOf: (id: string) => str
   if (speeches.length > 1) return speeches.map((s) => `${nameOf(s.id)} says: ${s.text}`).join(" ");
   const id = speeches[0]?.id ?? turn.speaker_id;
   const name = id ? nameOf(id) : fallbackName;
-  return `${name} asks: ${speeches[0]?.text ?? turn.text}`;
+  const text = speeches[0]?.text ?? turn.text;
+  // "asks" when the turn puts a question ("Walk me through…" is one without a "?"); otherwise "says". The
+  // goodbye read "Arjun asks: That's time. Report's being prepared." (21 Dec live run, #133).
+  const asks = Boolean(turn.question_id) || /\?["'”’)]*\s*$/.test(text);
+  return `${name} ${asks ? "asks" : "says"}: ${text}`;
 }

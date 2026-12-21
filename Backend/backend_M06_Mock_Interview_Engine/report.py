@@ -390,11 +390,16 @@ def _framing(state: SessionState, now: datetime) -> str:
         # one. With technical answers marked, "nothing here counts against
         # you" was untrue (21 Dec live run, rows 61 and 129).
         answered = {
-            t.question_id
-            for t in state.transcript
-            if t.role == "candidate" and t.question_id
+            t.question_id for t in state.transcript if t.role == "candidate" and t.question_id
         }
-        if len(answered) >= 2:
+        warmup = {
+            s.index for s in (state.plan.segments if state.plan else []) if s.kind == "warmup"
+        }
+        past_warmup = any(
+            t.role == "candidate" and t.question_id and t.segment_index not in warmup
+            for t in state.transcript
+        )
+        if len(answered) >= 2 or past_warmup:
             return "A short session. Here's how the questions you answered went."
         return "A short warm-up. Nothing here counts against you — come back for a full session."
     if not state.is_final:
@@ -970,7 +975,9 @@ def build(
                 question.not_scored_reason = VOIDED
     for question in questions:
         item = items.get(id(question)) or {}
-        if question.skipped and not question.outcome:
+        # Skipping a follow-up is not skipping the question: an answered question whose follow-up
+        # was skipped read "Worth practising · Skipped" in the library (21 Dec live run, #108).
+        if question.skipped in ("replaced", "left") and not question.outcome:
             question.outcome = "skipped"
         elif question.moved_on and not question.outcome:
             question.outcome = "silence"

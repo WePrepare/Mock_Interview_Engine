@@ -143,8 +143,9 @@ MODES: dict[str, ModeConfig] = {
             bounds={"follow_up_aggression": (0.25, 1.0), "warmth": (0.0, 0.85)},
         ),
         persona_note=(
-            "Company-matched interviewers need the company guide (M15), which does not cover "
-            "this posting yet — this is the standard drive panel."
+            # Words a student knows, not a module code (21 Dec live run, #61).
+            "Company-matched interviewers need the company's page in Companies to cover "
+            "this posting, and it doesn't yet — this is the standard drive panel."
         ),
     ),
     "final_boss": ModeConfig(
