@@ -120,6 +120,36 @@ def test_taking_a_hint_says_it_and_records_what_it_cost(db):
     assert given.payload == {"level": 1, "credit": 0.85}
 
 
+def test_a_hint_keeps_the_question_on_the_card(db):
+    """21 Dec live run, row 20: the hint was written as the re-opened turn's
+    `question_text`, so the room's "Current question" card showed the hint and
+    the question being answered disappeared. The hint is what is said; the
+    question stays the question."""
+    engine = make(db, llm=StubLLM([verdict()]), m05=BankQuestions(), m01=NoClaims())
+    row = live(engine)
+    before = engine.state(row.id)
+    original = before.turn(before.open_turn_id)
+
+    state = engine.hint(row.id)
+    reopened = state.turn(state.open_turn_id)
+    assert reopened.text != (original.question_text or original.text), "the hint is said"
+    assert reopened.question_text == (original.question_text or original.text)
+
+
+def test_a_follow_up_has_no_hint(db):
+    """21 Dec live run, row 20: the ladder is the bank item's, so on a
+    follow-up it hinted the question already answered. A follow-up says so
+    instead of offering a hint about something else."""
+    engine = make(db, llm=StubLLM([verdict()]), m05=BankQuestions(), m01=NoClaims())
+    row = live(engine)
+    state = engine.state(row.id)
+    state.turn(state.open_turn_id).probe_depth = 1
+
+    offer = hint_offer(state)
+    assert offer.available is False
+    assert offer.unavailable_reason == "Hints are for the main question; this follow-up has none."
+
+
 def test_the_answer_after_a_hint_carries_the_level_to_m13(db):
     """M13 applies the credit ONCE, from `hint_level_used` on the turn. If M06
     does not carry it, the deduction the student was quoted never happens."""

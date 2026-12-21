@@ -445,7 +445,8 @@ def test_ending_early_still_gets_a_closing_line(db):
 
     state = engine.end(row.id, "ended_by_student")
     assert state.status is SessionStatus.ended
-    assert interviewer_lines(state)[-1] == "That's time. Your report is being prepared."
+    # Ended with time on the clock: a goodbye, not "That's time" (21 Dec, row 30).
+    assert interviewer_lines(state)[-1] == "Thanks. Your report is being prepared."
     assert state.transcript[-1].turn_index == state.next_turn_index - 1
 
     # A session nobody started has nothing to close, and says so in the report.

@@ -79,7 +79,7 @@ function RoomMode({ sessionId, candidateId, Wrapper }: {
   const key = `m06:integrity-mode:${candidateId}:${sessionId}`;
   const [mode, setMode] = useState<IntegrityMode | null>(() => {
     try {
-      const saved = sessionStorage.getItem(key);
+      const saved = localStorage.getItem(key);
       if (saved === "practice" || saved === "self_assessed" || saved === "proctored") return saved;
     } catch {
       // The current tab can still use the room when storage is unavailable.
@@ -89,8 +89,8 @@ function RoomMode({ sessionId, candidateId, Wrapper }: {
 
   function choose(next: IntegrityMode | null) {
     try {
-      if (next) sessionStorage.setItem(key, next);
-      else sessionStorage.removeItem(key);
+      if (next) localStorage.setItem(key, next);
+      else localStorage.removeItem(key);
     } catch {
       // Keep the selection in memory for this visit.
     }
@@ -112,15 +112,15 @@ function RoomMode({ sessionId, candidateId, Wrapper }: {
       <div className="space-y-4">
         <div>
           <Button onClick={() => choose("practice")}>Practice</Button>
-          <p className="mt-1 text-sm text-ink-soft">No integrity telemetry is collected.</p>
+          <p className="mt-1 text-sm text-ink-soft">Nothing is noted about your window.</p>
         </div>
         <div>
           <Button onClick={() => choose("self_assessed")}>Self-assessed</Button>
-          <p className="mt-1 text-sm text-ink-soft">Window focus is recorded for your own review.</p>
+          <p className="mt-1 text-sm text-ink-soft">Times you leave this window are noted, for your eyes only.</p>
         </div>
         <div>
           <Button onClick={() => choose("proctored")}>Proctored</Button>
-          <p className="mt-1 text-sm text-ink-soft">Window focus is recorded with your consent. The institution can review the record.</p>
+          <p className="mt-1 text-sm text-ink-soft">Times you leave this window are noted, with your consent, and your placement cell can see them.</p>
         </div>
       </div>
     </section>

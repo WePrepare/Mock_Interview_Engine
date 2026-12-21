@@ -40,7 +40,7 @@ beforeEach(() => interview.post.mockReset().mockResolvedValue(null));
 
 afterEach(() => {
   cleanup();
-  sessionStorage.clear();
+  localStorage.clear();
   interview.status = "live";
 });
 

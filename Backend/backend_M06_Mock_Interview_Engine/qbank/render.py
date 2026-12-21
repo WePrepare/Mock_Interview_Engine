@@ -383,7 +383,8 @@ def _cover(canv, doc, state: _State) -> None:
         canv,
         LEFT,
         H - 82,
-        "AI INTERVIEWER  ·  YOUR QUESTION BANK",
+        # The product's name, not the project's old one (21 Dec live run, #41).
+        "WEPREPARE  ·  YOUR QUESTION BANK",
         "QB-Inter-SemiBold",
         8.2,
         HexColor(MINT),

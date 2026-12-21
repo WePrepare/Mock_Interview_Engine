@@ -142,7 +142,8 @@ def test_the_lead_says_goodbye_whoever_was_asking(db):
     state = engine.end(row.id, "ended_by_student")
     goodbye = asked(state)[-1]
     assert goodbye.speaker_id == lead
-    assert goodbye.text == persona(lead).said().session_close
+    # Ended early, so the early goodbye (21 Dec live run, row 30).
+    assert goodbye.text == persona(lead).said().session_close_early
 
 
 # ── interjections ─────────────────────────────────────────────────────────

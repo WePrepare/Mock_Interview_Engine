@@ -271,6 +271,8 @@ export interface SessionSummary {
   started_at: string | null;
   ended_at: string | null;
   end_reason: string | null;
+  /** Answers given ("I don't know" included); 0 is an interview only opened. Absent from an older M06. */
+  answers?: number;
 }
 
 export interface Exchange {
