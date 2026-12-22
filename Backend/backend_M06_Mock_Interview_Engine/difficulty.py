@@ -110,6 +110,20 @@ def seeded(concept_id: str, grade_points: float, grade: str, course: str) -> Top
     return TopicState(concept_id=concept_id, level=level, seeded_from=f"your {grade} in {course}")
 
 
+#: Where a coding topic starts for a student with no coding profile yet, who
+#: said "just getting started" at the welcome (2026-12-22): a step easier, and
+#: one good answer lifts it (`_first_answer`), as for any seeded level.
+STARTING_OUT_LEVEL = -1
+STARTING_OUT_FROM = 'your "just getting started"'
+
+
+def starting_out(concept_id: str) -> TopicState:
+    """A coding topic's starting state for a student just getting started."""
+    return TopicState(
+        concept_id=concept_id, level=STARTING_OUT_LEVEL, seeded_from=STARTING_OUT_FROM
+    )
+
+
 def update(
     topic: TopicState | None,
     concept_id: str,
@@ -257,6 +271,7 @@ __all__ = [
     "SEED_LEVELS",
     "seed_level",
     "seeded",
+    "starting_out",
     "DOWN_AT",
     "UP_AT",
     "WINDOW",

@@ -829,7 +829,8 @@ class Engine:
         coverage, requirements = self._coverage(row, state)
         body = self._coursework(row)
         studied = self._studied(state, body)
-        seeds = self._grade_seeds(body)
+        # A grade says more about a topic than "just getting started" does, so it wins.
+        seeds = {**self._starting_out_seeds(body), **self._grade_seeds(body)}
         if seeds:
             # Before the plan, so the first question in a graded topic is
             # already pitched from the grade (2026-12-22).
@@ -1226,6 +1227,19 @@ class Engine:
             key=lambda c: -float(graded[c].get("grade_points") or 0),
         )
         return tuple(dict.fromkeys([*best, *studied]))
+
+    @staticmethod
+    def _starting_out_seeds(body: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        """For a student with no coding profile yet ("just getting started",
+        2026-12-22): M04's `coding_concepts` start a step easier."""
+        if not body.get("just_getting_started"):
+            return {}
+        kept = {"level", "seeded_from"}
+        return {
+            str(c): difficulty.starting_out(str(c)).model_dump(mode="json", include=kept)
+            for c in body.get("coding_concepts") or []
+            if c
+        }
 
     @staticmethod
     def _grade_seeds(body: dict[str, Any]) -> dict[str, dict[str, Any]]:

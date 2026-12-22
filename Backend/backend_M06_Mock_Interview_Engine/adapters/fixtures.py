@@ -306,6 +306,8 @@ class FixtureMemory:
         posterior: dict[str, float] | None = None,
         studied: list[str] | None = None,
         graded: dict[str, str] | None = None,
+        just_getting_started: bool = False,
+        coding: list[str] | None = None,
     ):
         self._consent = consent_id
         self._posterior = posterior or {}
@@ -315,6 +317,10 @@ class FixtureMemory:
         #: `{concept: letter}` the student's grades reach (2026-12-22), each
         #: on the UGC ten-point scale M04 assumes (`curricula.UGC_GRADE_SCALE`).
         self.graded = dict(graded or {})
+        #: The welcome's "just getting started", and the coding concepts M04
+        #: names with it (its ontology's DSA domain), 2026-12-22.
+        self.just_getting_started = just_getting_started
+        self.coding = list(coding or [])
         self.summaries: dict[UUID, dict[str, Any]] = {}
         #: turn_id -> the answer text M13's evidence will resolve against.
         self.artifacts: dict[UUID, str] = {}
@@ -405,6 +411,8 @@ class FixtureMemory:
                 }
                 for i, (concept, grade) in enumerate(self.graded.items())
             },
+            "just_getting_started": self.just_getting_started,
+            "coding_concepts": list(self.coding) if self.just_getting_started else [],
         }
 
     #: One hop of M04's ontology, in its shape, for the concepts the fixture

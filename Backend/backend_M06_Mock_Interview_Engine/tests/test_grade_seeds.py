@@ -103,3 +103,41 @@ def test_the_first_interview_is_pitched_from_the_grade(client, as_student, upstr
     assert state.topics == {}, "the notes describe only topics an answer reached"
     asked = [r for r in upstreams.m05.selected if r.get("difficulty_offset")]
     assert asked and asked[0]["difficulty_offset"]["concept:recursion"] == 1.0
+
+
+# ── just getting started (2026-12-22) ─────────────────────────────────────
+
+
+def test_a_student_just_getting_started_starts_coding_a_step_easier():
+    body = {
+        "just_getting_started": True,
+        "coding_concepts": ["concept:arrays", "concept:recursion"],
+        "graded_concepts": {
+            "concept:recursion": {"grade": "A+", "grade_points": 0.9, "course": "DSA"}
+        },
+    }
+    seeds = {**Engine._starting_out_seeds(body), **Engine._grade_seeds(body)}
+    assert seeds["concept:arrays"] == {"level": -1, "seeded_from": 'your "just getting started"'}
+    assert seeds["concept:recursion"]["level"] == 2, "a grade says more, so it wins"
+    assert Engine._starting_out_seeds({**body, "just_getting_started": False}) == {}
+
+
+def test_one_good_answer_lifts_a_starting_out_topic():
+    seed = difficulty.starting_out("concept:arrays")
+    assert difficulty.update(seed, "concept:arrays", quality=0.8).level == 0
+    said = difficulty.explain(difficulty.update(seed, "concept:arrays", quality=0.4))
+    assert said.endswith('it started there from your "just getting started"')
+
+
+def test_a_beginners_first_interview_starts_coding_easier(client, as_student, upstreams, engine_db):
+    upstreams.m04.studied = ["concept:recursion"]
+    upstreams.m04.just_getting_started = True
+    upstreams.m04.coding = ["concept:recursion"]
+    sid = client.post("/v1/interviews", json={"minutes": 30}, headers=as_student).json()["id"]
+    started = client.post(f"/v1/interviews/{sid}/start", headers=as_student)
+    assert started.status_code == 200, started.text
+    db, _ = engine_db
+    state = store.load_state(db, uuid.UUID(sid))
+    assert state.grade_seeds["concept:recursion"].level == -1
+    asked = [r for r in upstreams.m05.selected if r.get("difficulty_offset")]
+    assert asked and asked[0]["difficulty_offset"]["concept:recursion"] == -0.5
