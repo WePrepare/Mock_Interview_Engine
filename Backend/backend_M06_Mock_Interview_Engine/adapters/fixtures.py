@@ -305,12 +305,16 @@ class FixtureMemory:
         consent_id: UUID | None = None,
         posterior: dict[str, float] | None = None,
         studied: list[str] | None = None,
+        graded: dict[str, str] | None = None,
     ):
         self._consent = consent_id
         self._posterior = posterior or {}
         #: What M04's `/coursework` answers for every student: by default
         #: nothing, the state of a student who has not said their semester.
         self.studied = list(studied or [])
+        #: `{concept: letter}` the student's grades reach (2026-12-22), each
+        #: on the UGC ten-point scale M04 assumes (`curricula.UGC_GRADE_SCALE`).
+        self.graded = dict(graded or {})
         self.summaries: dict[UUID, dict[str, Any]] = {}
         #: turn_id -> the answer text M13's evidence will resolve against.
         self.artifacts: dict[UUID, str] = {}
@@ -359,17 +363,48 @@ class FixtureMemory:
     def consent(self, candidate_id: UUID, purpose: str) -> UUID | None:
         return self._consent
 
+    #: M04's `curricula.UGC_GRADE_SCALE`, as points out of the best grade.
+    GRADE_POINTS = {
+        "O": 1.0, "A+": 0.9, "A": 0.8, "B+": 0.7, "B": 0.6, "C": 0.5, "P": 0.4, "F": 0.0,
+    }  # fmt: skip
+
     def coursework(self, candidate_id: UUID) -> dict[str, Any]:
-        """M04's `/coursework` shape (`curricula.coursework`), one course
-        holding everything studied — enough for a planner, which reads only
-        `studied_concepts`."""
+        """M04's `/coursework` shape (`curricula.coursework`): one ungraded
+        course holding everything studied, and one graded course per concept
+        in `graded`, each with its `grade` and `grade_points`, and
+        `graded_concepts` as M04 derives it."""
         course = {"code": "X101", "title": "Fixture course", "semester": 3, "current": True}
-        courses = [{**course, "concepts": list(self.studied)}] if self.studied else []
+        courses = (
+            [{**course, "concepts": list(self.studied), "grade": "", "grade_points": None}]
+            if self.studied
+            else []
+        )
+        for i, (concept, grade) in enumerate(self.graded.items()):
+            courses.append(
+                {
+                    "code": f"X2{i:02d}",
+                    "title": f"Graded course {i + 1}",
+                    "semester": 2,
+                    "current": False,
+                    "concepts": [concept],
+                    "grade": grade,
+                    "grade_points": self.GRADE_POINTS[grade],
+                }
+            )
+        studied = list(dict.fromkeys([*self.studied, *self.graded]))
         return {
-            "curriculum_id": "fixture" if self.studied else "",
-            "semester": 3 if self.studied else None,
+            "curriculum_id": "fixture" if courses else "",
+            "semester": 3 if courses else None,
             "courses": courses,
-            "studied_concepts": list(self.studied),
+            "studied_concepts": studied,
+            "graded_concepts": {
+                concept: {
+                    "grade": grade,
+                    "grade_points": self.GRADE_POINTS[grade],
+                    "course": f"Graded course {i + 1}",
+                }
+                for i, (concept, grade) in enumerate(self.graded.items())
+            },
         }
 
     #: One hop of M04's ontology, in its shape, for the concepts the fixture

@@ -18,7 +18,7 @@ import re
 from .contracts import TurnView
 from .items import Item, Part
 from .ladder import Context
-from .state import SessionState
+from .state import SessionState, topic_for
 
 #: Two answers are "the same answer again" at this word overlap, when both
 #: are long enough to mean it.
@@ -144,7 +144,7 @@ def claim_text(state: SessionState, item: Item) -> str | None:
 def context(state: SessionState, item: Item, answer: str) -> Context:
     """What the ladder knows besides the answer."""
     ladder = state.ladder
-    topic = state.topics.get(item.concept_id) if item.concept_id else None
+    topic = topic_for(state, item.concept_id)
     last = state.transcript[-1] if state.transcript else None
     return Context(
         parts_left=parts_left(item, ladder.parts_asked if ladder else []),

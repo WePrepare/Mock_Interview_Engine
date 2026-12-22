@@ -827,7 +827,13 @@ class Engine:
         type that can serve them might answer 409.
         """
         coverage, requirements = self._coverage(row, state)
-        studied = self._studied(row, state)
+        body = self._coursework(row)
+        studied = self._studied(state, body)
+        seeds = self._grade_seeds(body)
+        if seeds:
+            # Before the plan, so the first question in a graded topic is
+            # already pitched from the grade (2026-12-22).
+            store.record(self.db, row, "topics.seeded", step="seeds", payload={"topics": seeds})
         blueprint = self._goal_blueprint(row, state)
         goal_title, goal_mix = (None, ()) if blueprint else self._goal_mix(row, state)
         goal_concepts = [
@@ -1189,22 +1195,54 @@ class Engine:
             return {}
         return {str(t["round_type"]): t for t in body.get("tracks") or [] if t.get("round_type")}
 
-    def _studied(self, row: InterviewSession, state: SessionState) -> tuple[str, ...]:
-        """What the student's courses have taught so far (M04's `/coursework`),
-        for a mixed interview only: a posting, a picked track or a focus each
-        already decides what is asked, so the call is not made for them.
-        Empty when M04 cannot say — the mixed interview is then what it was."""
-        if state.jd_id is not None or state.track or state.focus_concepts:
-            return ()
+    def _coursework(self, row: InterviewSession) -> dict[str, Any]:
+        """M04's `/coursework` for this student, or {} when M04 cannot say."""
         up = self.upstreams
         if not up.available("M04"):
-            return ()
+            return {}
         try:
-            body = up.m04.coursework(row.candidate_id)
+            return up.m04.coursework(row.candidate_id) or {}
         except (UpstreamUnavailable, AttributeError) as exc:
             log.info("M06: M04 coursework unavailable for %s: %s", row.id, exc)
+            return {}
+
+    @staticmethod
+    def _studied(state: SessionState, body: dict[str, Any]) -> tuple[str, ...]:
+        """What the student's courses have taught so far, for a mixed
+        interview only: a posting, a picked track or a focus each already
+        decides what is asked. Empty when M04 could not say — the mixed
+        interview is then what it was.
+
+        Since 2026-12-22 the concepts of the courses the student graded come
+        first, best grade first, then the rest freshest first as M04 lists
+        them: the founders' rule is that a first interview tests the subjects
+        a student says they are strongest in."""
+        if state.jd_id is not None or state.track or state.focus_concepts:
             return ()
-        return tuple(str(c) for c in (body or {}).get("studied_concepts") or [] if c)
+        studied = [str(c) for c in body.get("studied_concepts") or [] if c]
+        graded = body.get("graded_concepts") or {}
+        best = sorted(
+            (c for c in studied if c in graded),
+            key=lambda c: -float(graded[c].get("grade_points") or 0),
+        )
+        return tuple(dict.fromkeys([*best, *studied]))
+
+    @staticmethod
+    def _grade_seeds(body: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        """Where each graded topic starts (`difficulty.seeded`), as recorded."""
+        seeds: dict[str, dict[str, Any]] = {}
+        for concept, said in (body.get("graded_concepts") or {}).items():
+            try:
+                points = float(said.get("grade_points"))
+            except (TypeError, ValueError):
+                continue
+            topic = difficulty.seeded(
+                str(concept), points, str(said.get("grade") or ""), str(said.get("course") or "")
+            )
+            if topic is not None:
+                kept = {"level", "seeded_from"}
+                seeds[str(concept)] = topic.model_dump(mode="json", include=kept)
+        return seeds
 
     def _rubrics(self) -> list[dict]:
         """M13's rubric table: which round types it can score, and what each
@@ -3212,9 +3250,11 @@ class Engine:
             # harder hashing question next, and nothing harder about DBMS — and
             # the mode's shift. M05 moves its target by them, never its
             # estimate; both die with the session.
+            # Since 2026-12-22 a topic no answer has reached yet starts where
+            # the student's grade in its course put it (`state.grade_seeds`).
             "difficulty_offset": {
                 concept: difficulty.selection_offset(topic.level)
-                for concept, topic in state.topics.items()
+                for concept, topic in {**state.grade_seeds, **state.topics}.items()
                 if topic.level
             },
             "difficulty_shift": mode_config(state.mode).difficulty_offset,

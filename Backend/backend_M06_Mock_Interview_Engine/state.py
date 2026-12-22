@@ -167,6 +167,11 @@ class SessionState(BaseModel):
     #: next follow-up is pitched at and why (`difficulty.py`). Folded from the
     #: decisions; never carried to another topic or another interview.
     topics: dict[str, TopicState] = Field(default_factory=dict)
+    #: 2026-12-22: where a topic STARTS, from the student's grade in a course
+    #: that taught it (M04 `/coursework`, `difficulty.seeded`). Kept apart from
+    #: `topics`, which holds only topics an answer has reached, so the notes
+    #: never describe a topic that was not asked. `topic_for` reads both.
+    grade_seeds: dict[str, TopicState] = Field(default_factory=dict)
     #: 2026-10-22: the answers (turn indices) after which a delivery note was
     #: given — the cooldown counts from the last (`delivery.py`).
     coached_at: list[int] = Field(default_factory=list)
@@ -295,6 +300,22 @@ def _created(_s: SessionState | None, p: dict, at: datetime) -> SessionState:
         flags=SessionFlags(pauses_allowed=pause_allowance(int(p.get("requested_minutes", 45)))),
         created_at=at,
     )
+
+
+def topic_for(s: SessionState, concept: str | None) -> TopicState | None:
+    """How a topic is going: its own state once an answer reached it, else
+    where the student's grade starts it, else None (level 0)."""
+    if not concept:
+        return None
+    return s.topics.get(concept) or s.grade_seeds.get(concept)
+
+
+def _topics_seeded(s: SessionState, p: dict, _at: datetime) -> None:
+    """2026-12-22: the grade starting points, recorded once when planning."""
+    s.grade_seeds = {
+        str(concept): TopicState.model_validate({**topic, "concept_id": str(concept)})
+        for concept, topic in (p.get("topics") or {}).items()
+    }
 
 
 def _plan_set(s: SessionState, p: dict, _at: datetime) -> None:
@@ -561,7 +582,7 @@ def _thread(s: SessionState, ladder: ProbeLadderState, move: Move, p: dict) -> N
     concept = ladder.concept_id
     if concept and (quality is not None or p.get("misconception")):
         s.topics[concept] = difficulty.update(
-            s.topics.get(concept),
+            topic_for(s, concept),
             concept,
             quality=float(quality) if quality is not None else None,
             misconception=p.get("misconception"),
@@ -809,6 +830,7 @@ def _evaluated(s: SessionState, p: dict, _at: datetime) -> None:
 
 
 _REDUCERS = {
+    "topics.seeded": _topics_seeded,
     "plan.set": _plan_set,
     "session.started": _started,
     "question.asked": _question_asked,
