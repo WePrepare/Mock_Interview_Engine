@@ -210,6 +210,28 @@ def test_history_and_recent_sessions(client, candidate_id, as_student):
     assert [r["id"] for r in recent] == [first]
 
 
+def test_history_says_how_many_answers_each_interview_took(client, candidate_id, as_student):
+    """21 Dec live run, #17 and #134: an interview only opened counted toward
+    the streak and the week. The summary now says what was answered."""
+    opened = _create(client, as_student).json()["id"]
+    client.post(f"/v1/interviews/{opened}/start", headers=as_student)
+    client.post(f"/v1/interviews/{opened}/end", headers=as_student)
+    answered = _create(client, as_student).json()["id"]
+    state = client.post(f"/v1/interviews/{answered}/start", headers=as_student).json()
+    client.post(
+        f"/v1/interviews/{answered}/answer",
+        json={
+            "text": "A hash map stores keys in buckets.",
+            "question_turn_id": state["open_turn_id"],
+        },
+        headers=as_student,
+    )
+    history = client.get(f"/v1/interviews/by-candidate/{candidate_id}", headers=as_student).json()
+    by_id = {h["id"]: h["answers"] for h in history}
+    assert by_id[opened] == 0
+    assert by_id[answered] == 1
+
+
 # ── identity (FR-6.26) ───────────────────────────────────────────────────
 
 

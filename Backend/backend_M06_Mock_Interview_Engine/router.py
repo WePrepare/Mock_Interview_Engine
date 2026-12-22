@@ -427,6 +427,9 @@ class SessionSummary(BaseModel):
     #: 2026-11-13: the M22 interview configuration a goal interview was sat
     #: under, so M22 can count a session it was not told about.
     goal_config_id: str | None = None
+    #: Answers given, "I don't know" included. 0 is an interview only opened,
+    #: which is not practice (21 Dec live run, #17, #134).
+    answers: int = 0
 
 
 def session_out(state: SessionState, now: datetime | None = None) -> SessionOut:
@@ -1976,7 +1979,8 @@ async def session_events(
 # ─────────────────────────────────────────────────────────────────────────
 
 
-def _summaries(rows) -> list[SessionSummary]:
+def _summaries(db: Session, rows) -> list[SessionSummary]:
+    answers = store.answers_by_session(db, [r.id for r in rows])
     return [
         SessionSummary(
             id=r.id,
@@ -1989,6 +1993,7 @@ def _summaries(rows) -> list[SessionSummary]:
             ended_at=r.ended_at,
             end_reason=r.end_reason,
             goal_config_id=r.source_ref if r.source_module == "M22" else None,
+            answers=answers.get(r.id, 0),
         )
         for r in rows
     ]
@@ -2000,7 +2005,7 @@ def candidate_sessions(
     limit: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_session),
 ) -> list[SessionSummary]:
-    return _summaries(store.sessions_for(db, candidate_id, limit=limit))
+    return _summaries(db, store.sessions_for(db, candidate_id, limit=limit))
 
 
 @router.get("/interviews/by-candidate/{candidate_id}/recent", response_model=list[SessionSummary])
@@ -2013,7 +2018,7 @@ def recent_sessions(
         for r in store.sessions_for(db, candidate_id, limit=20)
         if r.status in (SessionStatus.ended.value, SessionStatus.aborted.value)
     ]
-    return _summaries(rows[:5])
+    return _summaries(db, rows[:5])
 
 
 __all__ = ["get_engine", "router", "session_factory", "session_out"]

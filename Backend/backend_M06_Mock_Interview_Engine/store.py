@@ -39,7 +39,7 @@ from datetime import datetime, timedelta
 
 from ai_core.timeutil import utcnow
 from pydantic import ValidationError
-from sqlalchemy import update
+from sqlalchemy import func, update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
@@ -145,6 +145,20 @@ def replay(db: Session, session_id: uuid.UUID) -> SessionState:
 
 def get_session_row(db: Session, session_id: uuid.UUID) -> InterviewSession | None:
     return db.get(InterviewSession, session_id)
+
+
+def answers_by_session(db: Session, ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
+    """How many answers each session took, in one query. An interview only
+    started counted as practice: the streak, the week and "Take your first
+    interview" all moved with nothing answered (21 Dec live run, #17, #134)."""
+    if not ids:
+        return {}
+    rows = db.exec(
+        select(SessionEvent.session_id, func.count())
+        .where(SessionEvent.session_id.in_(ids), SessionEvent.kind == "answer.received")
+        .group_by(SessionEvent.session_id)
+    ).all()
+    return {session_id: int(count) for session_id, count in rows}
 
 
 def sessions_for(

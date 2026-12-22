@@ -112,6 +112,22 @@ def test_skipping_a_follow_up_moves_on_with_nothing_against_it(db):
     assert len(bank.observed) == observed_before, "no penalty for a follow-up"
 
 
+def test_an_answered_question_whose_follow_up_was_skipped_is_not_called_skipped(db):
+    """21 Dec live run, row 108: recurrence relations was answered, its follow-up
+    skipped, and the library listed it "Worth practising · Skipped"."""
+    from backend_M06_Mock_Interview_Engine import report
+
+    engine, row, _ = live(db)
+    state = say(engine, row, "It hashes the key to a bucket and reads that bucket.")
+    assert state.ladder is not None and state.ladder.depth > 0, "a follow-up is open"
+    skip(engine, row)
+    state = engine.end(row.id, "ended_by_student")
+    built = report.build(state, store.events_for(db, row.id), engine.clock())
+    first = built.questions[0]
+    assert first.skipped == "follow_up"
+    assert first.outcome != "skipped"
+
+
 def test_a_stale_skip_is_refused_rather_than_skipping_the_replacement(db):
     engine, row, _ = live(db)
     stale = engine.state(row.id).open_turn_id

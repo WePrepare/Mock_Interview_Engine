@@ -13,11 +13,15 @@ describe("announcement", () => {
   });
 
   it("names one person once when one person asked", () => {
-    expect(announcement({ text: "Walk me through a hash map.", speaker_id: "priya" }, nameOf, "x")).toBe(
+    expect(announcement({ text: "Walk me through a hash map.", speaker_id: "priya", question_id: "q1" }, nameOf, "x")).toBe(
       "Priya asks: Walk me through a hash map.",
     );
     expect(
-      announcement({ text: "Walk me through it.", speaker_id: "sanjay", parts: [{ speaker_id: "sanjay", text: "Walk me through it." }] }, nameOf, "x"),
+      announcement(
+        { text: "Walk me through it.", speaker_id: "sanjay", question_id: "q2", parts: [{ speaker_id: "sanjay", text: "Walk me through it." }] },
+        nameOf,
+        "x",
+      ),
     ).toBe("Sanjay asks: Walk me through it.");
   });
 
@@ -42,10 +46,19 @@ describe("announcement", () => {
         { speaker_id: "priya", text: "Next one." },
       ],
     };
-    expect(announcement(turn, nameOf, "x")).toBe("Priya asks: Thanks. Next one.");
+    expect(announcement(turn, nameOf, "x")).toBe("Priya says: Thanks. Next one.");
   });
 
   it("falls back to the interviewer's own name when the line names no speaker", () => {
-    expect(announcement({ text: "Tell me about yourself." }, nameOf, "Priya")).toBe("Priya asks: Tell me about yourself.");
+    expect(announcement({ text: "Tell me about yourself." }, nameOf, "Priya")).toBe("Priya says: Tell me about yourself.");
+  });
+
+  it("says a goodbye, and asks only a question (21 Dec live run, #133)", () => {
+    expect(announcement({ text: "That's time. Report's being prepared.", speaker_id: "priya" }, nameOf, "x")).toBe(
+      "Priya says: That's time. Report's being prepared.",
+    );
+    expect(announcement({ text: "Any questions for us?", speaker_id: "priya" }, nameOf, "x")).toBe(
+      "Priya asks: Any questions for us?",
+    );
   });
 });

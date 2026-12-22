@@ -227,9 +227,12 @@ function SegmentRow({
           >
             {segment.title}
           </span>
-          <span className="text-2xs text-ink-faint">
-            {KIND_LABEL[segment.kind] ?? segment.kind}
-          </span>
+          {/* "Warm-up  Warm-up": the tag said the title again (21 Dec, row 14). */}
+          {(KIND_LABEL[segment.kind] ?? segment.kind) !== segment.title && (
+            <span className="text-2xs text-ink-faint">
+              {KIND_LABEL[segment.kind] ?? segment.kind}
+            </span>
+          )}
         </p>
         <p className="mt-0.5 text-2xs text-ink-faint">
           {who && !dropped && `with ${who.name}, ${who.title} · `}
@@ -353,9 +356,17 @@ export function PlanPreview({ sessionId }: { sessionId: string }) {
     ? "Built from the job description you chose, so the questions follow what it asks for."
     : segments.some((s) => s.title.startsWith("Focus: "))
       ? "Built around the topic you chose."
-      : built?.track
-        ? trackSubtitle(trackTitle(built.track, segments), Boolean(built.resume_included))
-        : "A mix of topics — pick a track, a job description or a drive and the plan follows it.";
+      : built?.track === "resume"
+        ? // "The questions come from resume, the track you picked, plus a part
+          // on your resume" (21 Dec live run, row 129).
+          "Every question is on your resume: what you built, why you built it that way, and how you know it worked."
+        : built?.track
+          ? trackSubtitle(trackTitle(built.track, segments), Boolean(built.resume_included))
+          : segments.some((s) => /% of this interview/.test(s.rationale ?? ""))
+            ? // A goal's interview was introduced as "A mix of topics — pick a
+              // track…" (21 Dec live run, row 104).
+              "Your goal's own interview: each area of the role at its share."
+            : "A mix of topics you haven't shown yet.";
   const longest = Math.max(1, ...live.map((x) => x.minutes));
 
   return (
@@ -392,7 +403,12 @@ export function PlanPreview({ sessionId }: { sessionId: string }) {
 
           {(built?.uncovered.length ?? 0) > 0 && (
             <p className="max-w-prose px-1 text-xs leading-relaxed text-ink-soft">
-              Not covered this time: {built?.uncovered.join(", ")}. There was not enough time for everything the posting asks for.
+              {/* M02 names only what fitted; the rest arrive as ids ("R-4"),
+                  which meant nothing to a student (21 Dec live run, row 57). */}
+              {built?.uncovered.length === 1
+                ? "One more requirement from the posting isn't covered this time"
+                : `${built?.uncovered.length} more requirements from the posting aren't covered this time`}
+              {" "}— there was not enough time for everything it asks for. A longer interview covers more.
             </p>
           )}
 
@@ -452,7 +468,13 @@ export function PlanPreview({ sessionId }: { sessionId: string }) {
                     </span>
                   </span>
                   <span className="flex shrink-0 flex-col items-end gap-0.5 leading-normal">
-                    <span className="text-xl text-[#c9f4c8]">{String(Math.round(segment.minutes)).padStart(2, "0")}</span>
+                    {/* The same minutes as the list beside it: "1.5 min" there
+                        and "02" here read as two plans (21 Dec, row 14). */}
+                    <span className="text-xl text-[#c9f4c8]">
+                      {Number.isInteger(segment.minutes)
+                        ? String(segment.minutes).padStart(2, "0")
+                        : segment.minutes.toFixed(1)}
+                    </span>
                     <span className="text-[8px] text-[#adc4b8]">MIN</span>
                   </span>
                 </li>

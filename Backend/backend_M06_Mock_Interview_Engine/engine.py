@@ -87,7 +87,7 @@ from .modes import mode_config
 from .orchestration import Deps, Selected, StepInput, StepResult, build, enabled, run_step
 from .orchestration.graph import MIN_SECONDS_FOR_A_QUESTION
 from .personas import Persona, persona
-from .phrasebook import GENERIC_RUNGS
+from .phrasebook import GENERIC_RUNGS, goodbye
 from .state import InvalidTransition, SessionState
 from .state import apply as apply_event
 
@@ -521,6 +521,15 @@ def hint_offer(state: SessionState) -> HintOffer:
     who = speaker(state)
     if not who.hints_available:
         return HintOffer(available=False, unavailable_reason=f"{who.name} doesn't give hints.")
+    # The ladder is the bank item's: it hints the MAIN question. On a
+    # follow-up it hinted something already answered ("identify a and b" for
+    # a recursion-tree follow-up, 21 Dec row 20), so a follow-up has none.
+    open_turn = state.turn(state.open_turn_id)
+    if open_turn is not None and (open_turn.probe_depth or 0) > 0:
+        return HintOffer(
+            available=False,
+            unavailable_reason="Hints are for the main question; this follow-up has none.",
+        )
     ladder = list((state.current_item or {}).get("hint_ladder") or [])
     level = state.hint_level + 1
     if level > len(ladder):
@@ -1559,8 +1568,12 @@ class Engine:
 
     def _closing_for(self, state: SessionState) -> str:
         # The lead says goodbye, as they said hello — whoever was asking.
+        # "That's time" only when it nearly is: pressing End with ten minutes
+        # left was answered "That's time." (21 Dec live run, row 30).
         said = seated(state)[0].said()
-        return said.drill_close if state.kind == SessionKind.drill.value else said.session_close
+        if state.kind == SessionKind.drill.value:
+            return said.drill_close
+        return goodbye(said, state.time_remaining_s(utcnow()))
 
     def _close_m05(self, row: InterviewSession, state: SessionState) -> None:
         if state.kind != SessionKind.mock.value:
@@ -1876,7 +1889,11 @@ class Engine:
                 "turn_index": index,
                 "segment_index": state.current_segment,
                 "text": text,
-                "question_text": text,
+                # The question being answered stays the question: the hint is
+                # what was SAID, not what is asked. Writing the hint here made
+                # the room's "Current question" card show the hint instead of
+                # the follow-up the student was answering (21 Dec, row 20).
+                "question_text": (asked.question_text or asked.text) if asked else text,
                 "question_id": str(asked.question_id) if asked and asked.question_id else None,
                 "question_source": asked.question_source if asked else None,
                 "rubric_round_type": asked.rubric_round_type if asked else None,

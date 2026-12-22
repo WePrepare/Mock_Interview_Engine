@@ -228,10 +228,27 @@ function timingsFor(silence_ms: number | undefined, words: { word: string; start
   };
 }
 
+/** Code sent from the code box arrives fenced (```lang ... ```); shown as
+ *  code, without the fences, which were left showing in the bubble (21 Dec
+ *  live run, row 29). */
+function withCode(text: string): ReactNode {
+  const parts = text.split(/```[\w+#-]*\n?([\s\S]*?)\n?```/g);
+  if (parts.length === 1) return text;
+  return parts.map((part, i) =>
+    i % 2 === 1 ? (
+      <code key={i} className="my-1 block whitespace-pre font-mono text-xs">
+        {part}
+      </code>
+    ) : (
+      part.trim() && <Fragment key={i}>{part}</Fragment>
+    ),
+  );
+}
+
 /** A student's answer, with the words the recogniser was unsure of marked. */
 function AnswerText({ turn }: { turn: TurnView }) {
   const ranges = turn.unsure ?? [];
-  if (ranges.length === 0) return <>{turn.text}</>;
+  if (ranges.length === 0) return <>{withCode(turn.text)}</>;
   const out: ReactNode[] = [];
   let at = 0;
   ranges.forEach(([start, end], i) => {
@@ -303,10 +320,20 @@ function TimeRemaining({
   const announced = useRef<Set<number>>(new Set());
   const [announcement, setAnnouncement] = useState("");
 
-  useEffect(
-    () => setLeft(session.time_remaining_s),
-    [session.time_remaining_s, session.status],
-  );
+  // While live the clock only goes down: a snapshot that left the server
+  // before a slow answer finished arrived seconds later and set the clock
+  // back UP (14:06 -> 14:12, 21 Dec live run, row 23). A status change
+  // (a resume, a reconnect) takes the server's value as it is.
+  const lastStatus = useRef(session.status);
+  useEffect(() => {
+    const same = lastStatus.current === session.status;
+    lastStatus.current = session.status;
+    setLeft((current) =>
+      same && session.status === "live"
+        ? Math.min(current, session.time_remaining_s)
+        : session.time_remaining_s,
+    );
+  }, [session.time_remaining_s, session.status]);
 
   useEffect(() => {
     // §8: "Disconnected — timer paused". The server stops its clock too.
@@ -345,10 +372,32 @@ function TimeRemaining({
         {clock(left)}
         <span className="font-sans">left</span>
       </span>
+      {session.status === "paused" && session.flags.paused_at && (
+        <PauseLeft since={session.flags.paused_at} />
+      )}
       <span aria-live="polite" className="sr-only">
         {announcement}
       </span>
     </>
+  );
+}
+
+/** The pause is "up to five minutes" (presence.py's offer, the Pause button's
+ *  own words); paused, nothing said how much of it was left (21 Dec live run,
+ *  row 28). Counted from when the pause began, on this screen. */
+const PAUSE_MINUTES = 5;
+function PauseLeft({ since }: { since: string }) {
+  const started = new Date(since).getTime();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const left = Math.max(0, PAUSE_MINUTES * 60 - Math.floor((now - started) / 1000));
+  return (
+    <span className="text-2xs text-ink-soft" role="timer" aria-label="Pause time left">
+      {left > 0 ? `pause: ${clock(left)}` : "your five minutes are up"}
+    </span>
   );
 }
 
@@ -457,7 +506,9 @@ function StatusStrip({
     // the conversation stay in view just under it, whatever it wraps to.
     <div
       ref={head}
-      className="sticky top-14 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-line bg-surface px-4 py-3 shadow-raised lg:flex-nowrap"
+      // Wraps rather than overlaps: with the pause confirm open, "Question 4
+      // of about 6" ran under "Your turn" (21 Dec live run, row 25).
+      className="sticky top-14 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-line bg-surface px-4 py-3 shadow-raised"
     >
       <Link
         to="/mock"
@@ -473,7 +524,9 @@ function StatusStrip({
           {session.kind === "drill"
             ? "Defend drill"
             : session.mode === "practice"
-              ? "General practice"
+              ? // The mode, not the topic: "General practice" over a resume or
+                // a course interview read as the wrong focus (21 Dec, row 127).
+                "Practice"
               : session.mode === "final_boss"
                 ? "Final boss"
                 : session.mode === "real_drive"
@@ -509,7 +562,7 @@ function StatusStrip({
           <Avatar persona={asking?.id} name={asking?.name ?? "Interviewer"} size={28} speaking={voice.speakingKey !== null} />
         </span>
       )}
-      <span className="flex min-w-0 shrink items-center gap-3 text-sm text-ink-soft">
+      <span className="flex shrink-0 items-center gap-3 text-sm text-ink-soft">
         <span className="shrink-0 whitespace-nowrap font-medium text-ink">
           {session.kind === "drill"
             ? "Not scored"
@@ -812,10 +865,26 @@ function Said({
 /** A part of an interviewer line, with what the student did not hear — they
  *  started speaking over it (M11's FR-11.9) — dimmed. The line stays whole:
  *  it is what was said. */
+/** `ClassName` in a question is code: shown in the code face, without the
+ *  backticks that were left showing (21 Dec live run, row 60). */
+function withInlineCode(text: string): ReactNode {
+  const parts = text.split(/`([^`\n]+)`/g);
+  if (parts.length === 1) return text;
+  return parts.map((part, i) =>
+    i % 2 === 1 ? (
+      <code key={i} className="rounded bg-surface-sunken px-1 font-mono text-[0.9em]">
+        {part}
+      </code>
+    ) : (
+      <Fragment key={i}>{part}</Fragment>
+    ),
+  );
+}
+
 function HeardText({ text, index, turn }: { text: string; index: number; turn: TurnView }) {
-  if (turn.heard === null || turn.heard === undefined) return <>{text}</>;
+  if (turn.heard === null || turn.heard === undefined) return <>{withInlineCode(text)}</>;
   const cutPart = turn.heard_part ?? 0;
-  if (index < cutPart) return <>{text}</>;
+  if (index < cutPart) return <>{withInlineCode(text)}</>;
   let upto = index > cutPart ? 0 : Math.round(text.length * turn.heard);
   // A word half-said is not heard.
   if (upto > 0 && upto < text.length && text[upto] !== " ") upto = Math.max(0, text.lastIndexOf(" ", upto));
@@ -1300,7 +1369,7 @@ function CurrentQuestion({
         {closing ? "Your turn to ask" : "Current question"}
         {asker && <span className="font-normal text-ink-faint">· {asker}</span>}
       </p>
-      <p className="turn-interviewer mt-3">{text}</p>
+      <p className="turn-interviewer mt-3">{withInlineCode(text)}</p>
     </section>
   );
 }
@@ -2168,7 +2237,9 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
       .then((result) => setWelcome(result.data?.welcome ?? null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
-  useEffect(() => setWelcome(null), [data?.questions_asked]);
+  // Any new turn ends the "welcome back": a follow-up answered left it up
+  // because only a new main question cleared it (21 Dec live run, row 24).
+  useEffect(() => setWelcome(null), [data?.transcript.length]);
 
   // §8: "Lost connection — reconnecting…", after a moment, so a blip the
   // server does not count as a disconnect does not flash a banner either.
@@ -3030,10 +3101,11 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
                   <Button
                     size="sm"
                     variant="ghost"
+                    aria-pressed={flagging}
                     onClick={() => setFlagging((v) => !v)}
                     aria-label="Flag this question as broken or unclear"
                   >
-                    Flag
+                    {flagging ? "Why? Pick one below" : "Flag"}
                   </Button>
                 )}
                 {!data.in_closing && data.open_turn_id && questionId && (
@@ -3062,10 +3134,12 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
                     {starred.has(questionId) ? "Saved" : "Save question"}
                   </Button>
                 )}
-                <span className="ml-auto hidden text-2xs text-ink-faint xl:inline">
-                  Ctrl / ⌘ + Enter
-                </span>
-                <span className="ml-auto xl:ml-0">
+                {/* One unit, kept at the right: when Hint made the row wrap,
+                    Answer fell to its own line at the LEFT (21 Dec, row 25). */}
+                <span className="ml-auto inline-flex items-center gap-3">
+                  <span className="hidden text-2xs text-ink-faint xl:inline">
+                    Ctrl / ⌘ + Enter
+                  </span>
                   <Button type="submit" disabled={!canAnswer || !draft.trim() || listening.writing}>
                     {listening.writing ? "Writing it down…" : data.in_closing ? "Ask" : "Answer"}
                   </Button>
@@ -3113,6 +3187,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
               )}
               {flagging && data.open_turn_id && (
                 <div
+                  ref={(node) => node?.scrollIntoView({ block: "nearest" })}
                   className="mt-3 flex flex-wrap items-center gap-2"
                   role="group"
                   aria-label="Why flag it"
