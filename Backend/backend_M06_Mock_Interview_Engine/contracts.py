@@ -458,6 +458,11 @@ class TopicState(BaseModel):
     repeated: list[str] = Field(default_factory=list)
     #: The last decision taken in this topic and why, in plain words.
     last_decision: str = ""
+    #: Where the level came from before any answer, in plain words ("your A+
+    #: in Operating Systems"), or "" when it started at 0 (2026-12-22). A grade
+    #: is a claim the interview tests, so a seeded level gives way to the first
+    #: answer that disagrees with it (`difficulty.update`).
+    seeded_from: str = ""
 
 
 class StrategistVerdict(BaseModel):

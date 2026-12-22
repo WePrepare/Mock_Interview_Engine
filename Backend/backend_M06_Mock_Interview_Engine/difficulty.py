@@ -82,6 +82,48 @@ _WORD = re.compile(r"[a-z0-9]+")
 SAME_MISCONCEPTION_AT = 0.5
 
 
+#: A grade's share of the scale's best (M04 `grade_points`) -> where its topics
+#: start (2026-12-22). The founders' rule: an A+ in operating systems means hard
+#: operating-systems questions from the first interview; middle grades start
+#: as asked. A low grade starts one step easier and never at the bottom: a
+#: mark from a year ago says little about today, so no grade starts at -2.
+#: On the UGC ten-point scale: O and A+ start at +2, A at +1, B+ and B at 0,
+#: C, P and F at -1.
+SEED_LEVELS: tuple[tuple[float, int], ...] = ((0.9, 2), (0.8, 1), (0.6, 0))
+SEED_FLOOR = -1
+
+
+def seed_level(grade_points: float) -> int:
+    """Where a topic starts from the student's grade in a course that taught it."""
+    for at, level in SEED_LEVELS:
+        if grade_points >= at:
+            return level
+    return SEED_FLOOR
+
+
+def seeded(concept_id: str, grade_points: float, grade: str, course: str) -> TopicState | None:
+    """A topic's starting state from a grade, or None when it starts as asked
+    anyway (nothing to record)."""
+    level = seed_level(grade_points)
+    if level == 0:
+        return None
+    return TopicState(concept_id=concept_id, level=level, seeded_from=f"your {grade} in {course}")
+
+
+#: Where a coding topic starts for a student with no coding profile yet, who
+#: said "just getting started" at the welcome (2026-12-22): a step easier, and
+#: one good answer lifts it (`_first_answer`), as for any seeded level.
+STARTING_OUT_LEVEL = -1
+STARTING_OUT_FROM = 'your "just getting started"'
+
+
+def starting_out(concept_id: str) -> TopicState:
+    """A coding topic's starting state for a student just getting started."""
+    return TopicState(
+        concept_id=concept_id, level=STARTING_OUT_LEVEL, seeded_from=STARTING_OUT_FROM
+    )
+
+
 def update(
     topic: TopicState | None,
     concept_id: str,
@@ -105,8 +147,21 @@ def update(
         return state
     state.answers += 1
     state.recent = [*state.recent, round(float(quality), 2)][-WINDOW:]
-    state.level = _relevel(state.level, state.recent)
+    if state.seeded_from and state.answers == 1:
+        # High at the start and uncertain: a level a grade set, not one the
+        # answers earned, so one answer that disagrees is enough to move it.
+        state.level = _first_answer(state.level, state.recent[-1])
+    else:
+        state.level = _relevel(state.level, state.recent)
     return state
+
+
+def _first_answer(level: int, quality: float) -> int:
+    if level > 0 and quality < AGREES_AT:
+        return level - 1
+    if level < 0 and quality >= AGREES_AT:
+        return level + 1
+    return level
 
 
 def _relevel(level: int, recent: list[float]) -> int:
@@ -196,6 +251,11 @@ def explain(topic: TopicState) -> str:
     It said "going well: a harder follow-up next" — the interviewer's note to
     itself, which a student read as "thinking aloud: going well: a harder
     follow-up next" (walkthrough, 2026-10-29)."""
+    said = _explain_level(topic)
+    return f"{said}; it started there from {topic.seeded_from}" if topic.seeded_from else said
+
+
+def _explain_level(topic: TopicState) -> str:
     if topic.level >= 2:
         return "strong — the follow-ups went to the hard end"
     if topic.level == 1:
@@ -208,6 +268,10 @@ def explain(topic: TopicState) -> str:
 
 
 __all__ = [
+    "SEED_LEVELS",
+    "seed_level",
+    "seeded",
+    "starting_out",
     "DOWN_AT",
     "UP_AT",
     "WINDOW",
