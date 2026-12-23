@@ -197,3 +197,47 @@ def test_no_ability_estimate_can_live_in_session_state():
     for model in (SessionState, SessionFlags):
         leaked = {f for f in fields(model) if "theta" in f or "ability" in f}
         assert not leaked, f"{model.__name__} can hold an ability estimate: {leaked}"
+
+
+# ── A79 (24 Dec audit): the panel's thinking is never charged to the student ──
+
+
+def test_the_clock_waits_while_the_panel_thinks():
+    # Asked at 6 s, answered at 40 s, next question at 85 s: the 45 s the panel took is not the student's.
+    state = fold(
+        _log(
+            CREATED,
+            ("session.started", {}, 5),
+            ("question.asked", _asked(0, uuid.uuid4()), 6),
+            ("answer.received", _answered(1, 0), 40),
+            ("question.asked", _asked(2, uuid.uuid4()), 85),
+        )
+    )
+    assert state.thinking_since is None
+    assert state.time_used_s(T0 + timedelta(seconds=100)) == pytest.approx(35 + 15)
+
+
+def test_the_clock_is_stopped_while_the_answer_is_being_read():
+    state = fold(
+        _log(
+            CREATED,
+            ("session.started", {}, 0),
+            ("question.asked", _asked(0, uuid.uuid4()), 0),
+            ("answer.received", _answered(1, 0), 30),
+        )
+    )
+    assert state.thinking_since is not None
+    assert state.time_used_s(T0 + timedelta(seconds=90)) == pytest.approx(30)
+
+
+def test_a_failed_step_hands_the_clock_back():
+    state = fold(
+        _log(
+            CREATED,
+            ("session.started", {}, 0),
+            ("question.asked", _asked(0, uuid.uuid4()), 0),
+            ("answer.received", _answered(1, 0), 30),
+            ("step.failed", {}, 50),
+        )
+    )
+    assert state.time_used_s(T0 + timedelta(seconds=60)) == pytest.approx(30 + 10)

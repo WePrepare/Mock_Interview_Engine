@@ -552,11 +552,29 @@ function StatusStrip({
         : state === "yours"
           ? "bg-session-listening"
           : "bg-session-idle";
+  // A28 (24 Dec audit): an honest wait. The same "Reading your answer" for 2 s and for 45 s left the student
+  // guessing whether it had broken.
+  const [waitedS, setWaitedS] = useState(0);
+  useEffect(() => {
+    if (state !== "reading") {
+      setWaitedS(0);
+      return;
+    }
+    const began = Date.now();
+    const timer = window.setInterval(() => setWaitedS(Math.floor((Date.now() - began) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [state]);
   const label =
     session.status === "paused"
       ? "Paused"
       : state === "reading"
-        ? "Reading your answer"
+        ? waitedS >= 30
+          ? "Still waiting on our side. Your answer is safe, and your clock is stopped."
+          : waitedS >= 15
+            ? "This is slow on our side. Your clock is stopped."
+            : waitedS >= 6
+              ? `${firstName(asking)} is reading your answer`
+              : "Reading your answer"
         : state === "speaking"
           ? `${firstName(shown)} is speaking`
           : state === "holding" && joining
@@ -690,7 +708,8 @@ function StatusStrip({
         )}
       <div className="ml-auto flex shrink-0 items-center gap-2">
         <VoiceToggle voice={voice} name={session.interviewer?.name ?? "the interviewer"} />
-        <TimeRemaining session={session} running={connected} />
+        {/* A79 (24 Dec audit): the clock doesn't tick while the panel works on an answer; the server stops it too. */}
+        <TimeRemaining session={session} running={connected && !waiting} />
         {!connected && session.status === "live" && (
           <span className="text-2xs text-session-degraded" title="Reconnecting to the live feed">
             offline

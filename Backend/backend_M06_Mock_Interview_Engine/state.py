@@ -184,6 +184,10 @@ class SessionState(BaseModel):
 
     accrued_live_s: float = 0.0
     live_since: datetime | None = None
+    #: A79 (24 Dec audit): when the panel started working on the student's answer. The clock stops at the answer
+    #: and starts again when the turn is handed back (the next question, a retry offer, a failed step): our
+    #: thinking is never charged to the student. A student measured about 45 s of a 15-minute session going this way.
+    thinking_since: datetime | None = None
     created_at: datetime | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
@@ -273,6 +277,18 @@ def _stop_clock(s: SessionState, at: datetime) -> None:
         s.live_since = None
 
 
+def _hand_back(s: SessionState, at: datetime) -> None:
+    """A79: the panel has answered, so the student's clock runs again. Only after an answer stopped it, only
+    while live and present; a pause or a lost connection restarts it in their own handlers."""
+    if s.thinking_since is None:
+        return
+    since = s.thinking_since
+    s.thinking_since = None
+    if s.status is SessionStatus.live and s.flags.away_since is None and s.live_since is None:
+        # Never before the answer that stopped it, so no stretch is charged twice.
+        s.live_since = max(at, since)
+
+
 def _require_open(s: SessionState, kind: str) -> None:
     if s.is_final:
         raise InvalidTransition(f"{kind} after the session {s.status.value}")
@@ -347,6 +363,7 @@ def _parts(p: dict, key: str = "parts") -> list[SpokenPart]:
 
 def _question_asked(s: SessionState, p: dict, at: datetime) -> None:
     _require_open(s, "question.asked")
+    _hand_back(s, at)
     turn_id = UUID(str(p["turn_id"]))
     move = p.get("probe_move")
     retry = bool(p.get("retry"))
@@ -421,6 +438,9 @@ def _answer_received(s: SessionState, p: dict, at: datetime) -> None:
     # answers to one question.
     if s.open_turn_id is None or str(s.open_turn_id) != str(p.get("question_turn_id")):
         raise InvalidTransition("That question has already been answered.")
+    # A79: the panel is working on it now; the student's clock waits.
+    _stop_clock(s, at)
+    s.thinking_since = at
     asked = s.turn(s.open_turn_id)
     s.transcript.append(
         TurnView(
@@ -600,6 +620,7 @@ def _delivery_noted(s: SessionState, p: dict, _at: datetime) -> None:
 def _retry_offered(s: SessionState, p: dict, at: datetime) -> None:
     """§15.4: the exit line and the offer, said; nothing open until a choice."""
     _require_open(s, "retry.offered")
+    _hand_back(s, at)
     s.transcript.append(
         TurnView(
             turn_id=UUID(str(p["turn_id"])),
@@ -691,7 +712,9 @@ def _resumed(s: SessionState, _p: dict, at: datetime) -> None:
         raise InvalidTransition(f"session.resumed from {s.status.value}")
     s.status = SessionStatus.live
     s.flags.paused_at = None
-    s.live_since = at
+    # A79: resumed while the panel is still working: the clock waits for the hand-back.
+    if s.thinking_since is None:
+        s.live_since = at
 
 
 def _connection_lost(s: SessionState, p: dict, at: datetime) -> None:
@@ -721,7 +744,7 @@ def _connection_resumed(s: SessionState, p: dict, at: datetime) -> None:
     if s.flags.away_reason != "interruption":
         s.flags.reconnect_count += 1
     s.flags.away_reason = None
-    if s.status is SessionStatus.live:
+    if s.status is SessionStatus.live and s.thinking_since is None:
         s.live_since = at + timedelta(seconds=float(p.get("grace_s") or 0.0))
 
 
@@ -746,6 +769,7 @@ def _ended(s: SessionState, p: dict, at: datetime) -> None:
     if s.is_final:
         raise InvalidTransition(f"session.ended after {s.status.value}")
     _stop_clock(s, at)
+    s.thinking_since = None
     s.status = SessionStatus.ended
     s.ended_at = at
     s.end_reason = p.get("reason", "completed")
@@ -813,6 +837,7 @@ def _turn_heard(s: SessionState, p: dict, _at: datetime) -> None:
 
 def _step_failed(s: SessionState, _p: dict, _at: datetime) -> None:
     _require_open(s, "step.failed")
+    _hand_back(s, _at)
     s.flags.step_failures += 1
 
 

@@ -1391,6 +1391,9 @@ class Engine:
                 step="answer",
                 turn_index=answer_index,
                 payload=payload,
+                # A79: the answer stops the student's clock at the engine's own now, the same clock every pacing
+                # decision reads (utcnow in production; a test's clock in tests).
+                at=self.clock(),
             )
         except InvalidTransition as exc:
             self._replay = None
