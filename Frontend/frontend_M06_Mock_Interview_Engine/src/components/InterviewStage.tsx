@@ -602,7 +602,7 @@ function StatusStrip({
             Wrapping up a little early
           </span>
         )}
-      <div className="ml-auto flex shrink-0 items-center gap-2">
+      <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
         <VoiceToggle voice={voice} name={session.interviewer?.name ?? "the interviewer"} />
         <TimeRemaining session={session} running={connected} />
         {!connected && session.status === "live" && (
