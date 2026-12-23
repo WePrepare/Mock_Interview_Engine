@@ -988,8 +988,11 @@ function Turn({
   fallback,
   speakingPart,
   shown = () => true,
+  cardQuestion,
 }: {
   turn: TurnView;
+  /** The open question as the card above shows it (A25): not printed a second time here. */
+  cardQuestion?: string;
   nameOf: (id: string) => string;
   /** Who said a line that does not say (an event from before speakers). */
   fallback: string | null;
@@ -1024,12 +1027,27 @@ function Turn({
           persona={group.speaker_id || fallback}
           speaking={group.at.some((index) => speakingPart === partKey(turn, index))}
         >
-          {group.at.map((index, n) => (
-            <Fragment key={index}>
-              {n > 0 && " "}
-              <HeardText text={parts[index]!.text} index={index} turn={turn} />
-            </Fragment>
-          ))}
+          {group.at.map((index, n) => {
+            // A25 (24 Dec audit): the transcript keeps every question, but the open one is already in the card
+            // above; only that duplicate is cut, to a pointer.
+            const text = parts[index]!.text;
+            const question = cardQuestion?.trim();
+            const at = question ? text.trim().lastIndexOf(question) : -1;
+            const duplicate = question && at >= 0 && text.trim().endsWith(question);
+            return (
+              <Fragment key={index}>
+                {n > 0 && " "}
+                {duplicate ? (
+                  <>
+                    {at > 0 && <>{text.trim().slice(0, at).trimEnd()} </>}
+                    <span className="text-sm text-ink-faint">(the question is in the card above)</span>
+                  </>
+                ) : (
+                  <HeardText text={text} index={index} turn={turn} />
+                )}
+              </Fragment>
+            );
+          })}
         </Said>
       ))}
     </div>
@@ -2668,6 +2686,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
                     fallback={data.interviewer?.id ?? null}
                     speakingPart={voice.speakingPart}
                     shown={reveal.shown}
+                    cardQuestion={tiled && turn.turn_id === data.open_turn_id ? (currentQuestion ?? undefined) : undefined}
                   />
                 </Fragment>
               );
