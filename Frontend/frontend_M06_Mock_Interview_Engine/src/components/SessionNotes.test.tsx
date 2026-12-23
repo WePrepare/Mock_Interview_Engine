@@ -122,6 +122,25 @@ const FOUR: SessionReport = report([
   }),
 ]);
 
+// 24 Dec audit, A31: open on what held, then one thing; never a verdict nobody gave.
+describe("the opening", () => {
+  it("leads with an evidenced strength and names the one thing to work on", async () => {
+    serve([json(FOUR)]);
+    show();
+    const opening = await screen.findByRole("region", { name: "What held" });
+    expect(within(opening).getByText("Hashed the key to a bucket")).toBeTruthy();
+    expect(within(opening).getByText("One thing to work on")).toBeTruthy();
+  });
+
+  it("gives no verdict on an answer that was not judged", async () => {
+    serve([json(report([question("not_judged")]))]);
+    show();
+    const opening = await screen.findByRole("region", { name: "How it went" });
+    expect(within(opening).getByText(/wasn't marked in detail/)).toBeTruthy();
+    expect(within(opening).queryByText(/didn't come today/)).toBeNull();
+  });
+});
+
 describe("four different answers look different", () => {
   it("gives each its own status, in words and in colour", async () => {
     serve([json(FOUR)]);

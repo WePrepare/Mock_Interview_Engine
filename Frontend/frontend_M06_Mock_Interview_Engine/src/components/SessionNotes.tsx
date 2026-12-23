@@ -73,6 +73,7 @@ import {
   needsWork,
   nextSteps,
   strengths,
+  weakest,
 } from "../notes";
 import type { QuestionReport, ReportSummary, SessionReport } from "../types";
 import { StatusBadge, StatusIcon } from "./Status";
@@ -293,51 +294,94 @@ function KeyPoints({ question }: { question: QuestionReport }) {
 
 /** How the answers went across the interview — a distribution, never a score
  *  — and the few things to take away first. */
-function Overview({ data }: { data: SessionReport }) {
+/**
+ * The notes open on what went right, then one thing to work on (24 Dec audit, A31; signature S3). One evidenced
+ * strength if there is one, from what the answer actually said (`strengths` never invents one for an answer not
+ * given). When nothing held, one true sentence about the attempt, never praise and never an empty heading. Then the
+ * one thing, and a row of question dots that carry their words: no full-width bar, no red crosses.
+ */
+function Opening({ data }: { data: SessionReport }) {
+  // Only a verdict can say how an answer went: "not judged", "not reached" and "unanswered" are not verdicts, and
+  // "Sorting didn't come today" over an answer nobody marked was a claim with no evidence (found on the 24 Dec walk).
+  const VERDICTS = new Set(["correct", "partial", "vague", "incorrect", "unsupported"]);
+  const answered = data.questions.filter((q) => q.status && VERDICTS.has(q.status));
+  const ordered = [...answered].sort((a, b) => Number(b.status === "correct") - Number(a.status === "correct"));
+  let held: string | null = null;
+  for (const question of ordered) {
+    const point = strengths(question)[0];
+    if (point) {
+      held = point.point;
+      break;
+    }
+  }
+  // The one thing: the weakest answer with a topic to practise, else the first that needs work, named by its
+  // topic or, without one, its question.
+  const work = weakest(data.questions) ?? data.questions.find(needsWork) ?? null;
+  const topic = data.questions.map(topicName).find(Boolean) ?? null;
+  const judged = data.questions.filter((q) => q.status);
+  if (!data.questions.length) return null;
   const counts = data.summary?.status_counts ?? {};
-  const shown = STATUS_ORDER.filter((status) => counts[status]);
-  const total = shown.reduce((sum, status) => sum + (counts[status] ?? 0), 0);
-  if (!total) return null;
-  const focus = data.summary?.focus ?? [];
-  const repeated = data.summary?.repeated_misconceptions ?? [];
-  const described = shown
+  const described = STATUS_ORDER.filter((status) => counts[status])
     .map((status) => `${counts[status]} ${STATUS_META[status].label.toLowerCase()}`)
     .join(", ");
   return (
-    <section aria-labelledby="overview-title" className="mt-5 rounded-2xl border border-line bg-surface p-5">
-      <h2 id="overview-title" className="text-sm font-semibold text-ink">
-        How your answers went
+    <section aria-labelledby="opening-title" className="mt-5 rounded-2xl border border-line bg-surface p-5">
+      <h2 id="opening-title" className="text-sm font-semibold text-ink">
+        {held ? "What held" : "How it went"}
       </h2>
-      <div
-        role="img"
-        aria-label={described}
-        className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-surface-sunken"
-      >
-        {shown.map((status) => (
-          <span
-            key={status}
-            className={STATUS_META[status].bar}
-            style={{ width: `${(100 * (counts[status] ?? 0)) / total}%` }}
-          />
-        ))}
-      </div>
-      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-ink-soft">
-        {shown.map((status) => (
-          <li key={status} className="inline-flex items-center gap-1.5">
-            <span className={STATUS_META[status].badge.split(" ").find((c) => c.startsWith("text-"))}>
-              <StatusIcon icon={STATUS_META[status].icon} />
-            </span>
-            {counts[status]} {STATUS_META[status].label.toLowerCase()}
-          </li>
-        ))}
-      </ul>
+      <p className="mt-1.5 text-base leading-relaxed text-ink">
+        {held ??
+          (answered.length
+            ? `${topic ? topic.charAt(0).toUpperCase() + topic.slice(1) : "This one"} didn't come today. That's what practice is for.`
+            : data.questions.some((q) => !q.status)
+              ? "Your answers are being marked. What held shows here when they are."
+              : data.questions.some((q) => q.status === "not_judged")
+                ? "Your answer is kept, but it wasn't marked in detail this time, so there's no verdict to give."
+                : "Nothing was answered this time, and that's fine. The next one starts whenever you do.")}
+      </p>
+      {work && (
+        <div className="mt-4 border-t border-line pt-4">
+          <h3 className="text-xs font-semibold text-ink-soft">One thing to work on</h3>
+          <p className="mt-1 text-sm leading-relaxed text-ink">{topicName(work) ?? work.question}</p>
+        </div>
+      )}
+      {judged.length > 0 && (
+        <ol role="img" aria-label={described} className="mt-4 flex flex-wrap gap-x-4 gap-y-2 border-t border-line pt-4 text-xs text-ink-soft">
+          {data.questions.map((q, i) => (
+            <li key={i} className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden
+                className={`inline-block h-3 w-3 rounded-full ${
+                  q.status === "correct"
+                    ? "bg-brand"
+                    : q.status === "partial"
+                      ? "border border-reported bg-[linear-gradient(90deg,var(--color-reported)_50%,transparent_50%)]"
+                      : "border border-line-strong"
+                }`}
+              />
+              Question {i + 1} · {q.status ? (q.status_label ?? STATUS_META[q.status].label) : "being marked"}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+/** What else to take away: more topics to work on, and anything that came up more than once. */
+function Overview({ data }: { data: SessionReport }) {
+  const focus = (data.summary?.focus ?? []).slice(1);
+  const repeated = data.summary?.repeated_misconceptions ?? [];
+  if (!focus.length && !repeated.length) return null;
+  return (
+    <section aria-label="Also worth a look" className="mt-5 rounded-2xl border border-line bg-surface p-5">
       {(focus.length > 0 || repeated.length > 0) && (
-        <div className="mt-4 grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2">
           {focus.length > 0 && (
             <div>
-              <h3 className="text-xs font-semibold text-ink-soft">Work on first</h3>
+              <h3 className="text-xs font-semibold text-ink-soft">Also worth a look</h3>
               <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-sm leading-relaxed text-ink">
-                {focus.slice(0, 3).map((line) => (
+                {focus.slice(0, 2).map((line) => (
                   <li key={line}>{line}</li>
                 ))}
               </ol>
@@ -747,15 +791,6 @@ function SaveToggle({ sessionId, question }: { sessionId: string; question: Ques
   );
 }
 
-function Stat({ value, label }: { value: string | number; label: string }) {
-  return (
-    <div>
-      <p className="text-2xl font-semibold tracking-tight text-ink tabular-nums">{value}</p>
-      <p className="mt-0.5 text-2xs text-ink-faint">{label}</p>
-    </div>
-  );
-}
-
 export function SessionNotes({ sessionId }: { sessionId: string }) {
   const report = useReport(sessionId);
   const client = useQueryClient();
@@ -796,6 +831,7 @@ export function SessionNotes({ sessionId }: { sessionId: string }) {
   const judged = data.questions.some((q) => q.status);
   const work = data.questions.filter(needsWork).length;
   const right = data.questions.filter((q) => q.status === "correct").length;
+  const focusQuestion = weakest(data.questions);
   const visible = data.questions
     .map((question, index) => ({ question, index }))
     .filter(({ question }) =>
@@ -810,36 +846,37 @@ export function SessionNotes({ sessionId }: { sessionId: string }) {
         </p>
         <h1 className="relative mt-3 text-3xl font-semibold tracking-tight text-ink">Your notes</h1>
         <p className="relative mt-2 text-sm leading-relaxed text-ink-soft">{data.framing}</p>
-        {data.goal_line && (
-          // The notes and the goal, in one line (good_and_bads, 2026-11-22):
-          // a student with a drive in six weeks read notes that never said so.
-          <p className="relative mt-3 inline-flex max-w-full items-start gap-2 rounded-lg bg-brand-soft px-3 py-2 text-sm text-ink">
-            {data.goal_line}
-          </p>
-        )}
-        <div className="relative mt-5 grid grid-cols-3 gap-4 border-t border-line pt-5">
-          <Stat value={data.questions.length} label={data.questions.length === 1 ? "question" : "questions"} />
-          {/* A07: a length on its own, never a fraction of the chosen one ("2/15 minutes" read as a mark). */}
-          <Stat value={minutes} label={minutes === "1" ? "minute" : "minutes"} />
-          <Stat value={hints} label={hints === 1 ? "hint taken" : "hints taken"} />
-        </div>
-        <div className="relative mt-5 flex flex-wrap gap-2">
-          <Link
-            to="/mock"
-            className="inline-flex h-9 items-center rounded-lg bg-brand px-3.5 text-sm font-semibold text-on-brand hover:bg-brand-hover"
-          >
-            Practise again
-          </Link>
-          <Link
-            to="/skills"
-            className="inline-flex h-9 items-center rounded-lg border border-line px-3.5 text-sm font-medium text-ink hover:border-line-strong"
-          >
+        {/* A31: one next step, the page's one filled button: the topic to work on when there is one. The count
+            is a plain line under it; at the top, as three big numbers, it read like a score. The goal's line
+            moved below the questions. */}
+        <div className="relative mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+          {focusQuestion?.concept_id ? (
+            <Link
+              to={`/mock?focus=${encodeURIComponent(focusQuestion.concept_id)}&label=${encodeURIComponent(topicName(focusQuestion) ?? "")}`}
+              className="inline-flex h-9 items-center rounded-lg bg-brand px-3.5 text-sm font-semibold text-on-brand hover:bg-brand-hover"
+            >
+              Practise {topicName(focusQuestion)}
+            </Link>
+          ) : (
+            <Link
+              to="/mock"
+              className="inline-flex h-9 items-center rounded-lg bg-brand px-3.5 text-sm font-semibold text-on-brand hover:bg-brand-hover"
+            >
+              Practise again
+            </Link>
+          )}
+          <Link to="/skills" className="text-sm font-medium text-ink-soft underline-offset-4 hover:text-ink hover:underline">
             See your skill graph
           </Link>
           <ShareButton data={data} />
         </div>
+        <p className="relative mt-3 text-xs text-ink-faint">
+          {data.questions.length} {data.questions.length === 1 ? "question" : "questions"} · {minutes}{" "}
+          {minutes === "1" ? "minute" : "minutes"} · {hints} {hints === 1 ? "hint" : "hints"}
+        </p>
       </header>
 
+      <Opening data={data} />
       <Overview data={data} />
       {data.summary && <More summary={data.summary} />}
 
@@ -925,6 +962,15 @@ export function SessionNotes({ sessionId }: { sessionId: string }) {
           ))
         )}
       </section>
+
+      {data.goal_line && (
+        // The notes and the goal (good_and_bads, 2026-11-22), below the questions since the 24 Dec audit (A31):
+        // on top it read "none of this was what your goal needs" before the student saw what held.
+        <section className="mt-8">
+          <h2 className="text-sm font-semibold text-ink">For your goal</h2>
+          <p className="mt-2 text-sm leading-relaxed text-ink-soft">{data.goal_line}</p>
+        </section>
+      )}
 
       {data.plan_changes.length > 0 && (
         <section className="mt-8">
