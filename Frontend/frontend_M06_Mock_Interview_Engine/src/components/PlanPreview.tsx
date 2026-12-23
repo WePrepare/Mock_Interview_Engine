@@ -24,7 +24,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { Button, ErrorNote, api, prepareLine } from "@ai/core";
+import { ConfirmPopover, ErrorNote, api, prepareLine } from "@ai/core";
 
 import {
   useDropSegment,
@@ -253,9 +253,25 @@ function SegmentRow({
         )}
       </div>
       {!dropped && !segment.is_reserved && (
-        <Button variant="ghost" size="sm" onClick={onDrop} disabled={busy}>
-          Remove
-        </Button>
+        // One confirm pattern (24 Dec audit, A58): removing a part was one click.
+        <ConfirmPopover
+          title="Remove this part?"
+          consequence="It leaves this plan before the interview starts."
+          confirmLabel="Remove"
+          cancelLabel="Keep it"
+          onConfirm={onDrop}
+        >
+          {(trigger) => (
+            <button
+              {...trigger}
+              type="button"
+              disabled={busy}
+              className="h-8 shrink-0 rounded-lg px-3 text-sm font-medium text-ink-soft hover:bg-surface-sunken hover:text-ink disabled:opacity-50"
+            >
+              Remove
+            </button>
+          )}
+        </ConfirmPopover>
       )}
     </li>
   );
@@ -509,14 +525,26 @@ export function PlanPreview({ sessionId }: { sessionId: string }) {
               </button>
               {/* Ends a plan that was never started (the server records it as
                   aborted), so a leftover one cannot hold the mock page. */}
-              <button
-                type="button"
-                onClick={() => end.mutate("discarded_by_student", { onSuccess: () => navigate("/mock") })}
-                disabled={start.isPending || end.isPending}
-                className="h-8 w-full rounded-lg text-[12px] text-[#adc4b8] underline-offset-2 hover:text-white hover:underline disabled:opacity-50"
+              {/* A58: one confirm pattern; discarding was one click. */}
+              <ConfirmPopover
+                title="Discard this plan?"
+                consequence="Nothing has been asked yet, so nothing is lost. You can plan another any time."
+                confirmLabel="Discard"
+                cancelLabel="Keep the plan"
+                align="left"
+                onConfirm={() => end.mutate("discarded_by_student", { onSuccess: () => navigate("/mock") })}
               >
-                {end.isPending ? "Discarding…" : "Discard this plan"}
-              </button>
+                {(trigger) => (
+                  <button
+                    {...trigger}
+                    type="button"
+                    disabled={start.isPending || end.isPending}
+                    className="h-8 w-full rounded-lg text-[12px] text-[#adc4b8] underline-offset-2 hover:text-white hover:underline disabled:opacity-50"
+                  >
+                    {end.isPending ? "Discarding…" : "Discard this plan"}
+                  </button>
+                )}
+              </ConfirmPopover>
               <p className="text-center text-[10px] leading-normal text-[#adc4b8]">
                 {(session.data?.flags.pauses_allowed ?? 1) === 1
                   ? "You can pause once, for up to five minutes"

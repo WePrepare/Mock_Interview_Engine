@@ -80,6 +80,7 @@ import {
   serverAsrAvailable,
   setBackdropSeed,
   setKeepingAnswers,
+  ConfirmPopover,
   InterviewerPhoto,
   TalkingHead,
   transcribeOnServer,
@@ -319,76 +320,33 @@ function answeredCount(session: Session): number {
  * the button, "Keep going" has the focus, and Escape keeps going.
  */
 function EndInterview({ session, onEnd, busy }: { session: Session; onEnd: () => void; busy: boolean }) {
-  const [asking, setAsking] = useState(false);
-  const keep = useRef<HTMLButtonElement>(null);
-  const opener = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (asking) keep.current?.focus();
-  }, [asking]);
-  const answers = answeredCount(session);
-  const close = () => {
-    setAsking(false);
-    opener.current?.focus();
-  };
+  // The shared confirm (24 Dec audit, A58): the same popover as Discard and Remove on the plan page.
   return (
-    <span className="relative inline-flex">
-      <button
-        ref={opener}
-        type="button"
-        onClick={() => setAsking(true)}
-        disabled={busy}
-        aria-expanded={asking}
-        className="inline-flex h-9 items-center gap-2 rounded-full border border-contested-line bg-contested-soft px-4 text-sm font-semibold text-contested hover:bg-contested hover:text-white disabled:opacity-60"
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M3 14c4-4 14-4 18 0l-2.5 2.5-3-1.5v-2.2c-2-.7-4-.7-6 0V15l-3 1.5Z" />
-        </svg>
-        End interview
-      </button>
-      {asking && (
-        <div
-          role="dialog"
-          aria-modal="false"
-          aria-labelledby="end-ask"
-          className="absolute right-0 top-full z-30 mt-2 w-72 rounded-xl border border-line bg-surface p-4 text-left shadow-raised"
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.stopPropagation();
-              close();
-            }
-          }}
+    <ConfirmPopover
+      title="End this interview?"
+      consequence={
+        answeredCount(session) > 0
+          ? "You'll get notes on what you answered."
+          : "You haven't answered yet, so there will be nothing to mark."
+      }
+      confirmLabel="End interview"
+      cancelLabel="Keep going"
+      onConfirm={onEnd}
+    >
+      {(trigger) => (
+        <button
+          {...trigger}
+          type="button"
+          disabled={busy}
+          className="inline-flex h-9 items-center gap-2 rounded-full border border-contested-line bg-contested-soft px-4 text-sm font-semibold text-contested hover:bg-contested hover:text-white disabled:opacity-60"
         >
-          <p id="end-ask" className="text-sm font-semibold text-ink">
-            End this interview?
-          </p>
-          <p className="mt-1 text-sm text-ink-soft">
-            {answers > 0
-              ? "You'll get notes on what you answered."
-              : "You haven't answered yet, so there will be nothing to mark."}
-          </p>
-          <div className="mt-3 flex justify-end gap-2">
-            <button
-              ref={keep}
-              type="button"
-              onClick={close}
-              className="inline-flex h-9 items-center rounded-full border border-line-strong px-4 text-sm font-medium text-ink hover:bg-surface-sunken"
-            >
-              Keep going
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAsking(false);
-                onEnd();
-              }}
-              className="inline-flex h-9 items-center rounded-full px-4 text-sm font-medium text-contested hover:bg-contested-soft"
-            >
-              End interview
-            </button>
-          </div>
-        </div>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M3 14c4-4 14-4 18 0l-2.5 2.5-3-1.5v-2.2c-2-.7-4-.7-6 0V15l-3 1.5Z" />
+          </svg>
+          End interview
+        </button>
       )}
-    </span>
+    </ConfirmPopover>
   );
 }
 
