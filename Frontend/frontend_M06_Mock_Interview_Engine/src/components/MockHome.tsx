@@ -24,7 +24,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
-import { ConfirmPopover, ErrorNote, Icon, SkeletonRows, api, relativeDays } from "@ai/core";
+import { ConfirmPopover, ErrorNote, Icon, SkeletonRows, api, formatMinutes, relativeDays } from "@ai/core";
 
 import {
   useCreateSession,
@@ -847,9 +847,16 @@ export function MockHome() {
                     {part.who ? `${part.who.name.split(" ")[0]} · ${part.who.title.toLowerCase()}` : "Your panel"}
                   </span>
                 </span>
+                {/* Words and numbers (24 Dec audit, A07): "2", never "02"; a part that isn't whole minutes says its exact time. */}
                 <span className="flex shrink-0 flex-col items-end gap-0.5 leading-normal">
-                  <span className="text-xl text-[#c9f4c8]">{String(part.m).padStart(2, "0")}</span>
-                  <span className="text-[8px] text-[#adc4b8]">MIN</span>
+                  {Number.isInteger(part.m) ? (
+                    <>
+                      <span className="text-xl text-[#c9f4c8]">{part.m}</span>
+                      <span className="text-[8px] text-[#adc4b8]">MIN</span>
+                    </>
+                  ) : (
+                    <span className="text-sm text-[#c9f4c8]">{formatMinutes(part.m)}</span>
+                  )}
                 </span>
               </li>
             ))}

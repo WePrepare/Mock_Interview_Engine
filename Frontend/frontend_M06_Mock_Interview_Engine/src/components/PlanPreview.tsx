@@ -24,7 +24,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { ConfirmPopover, ErrorNote, api, prepareLine } from "@ai/core";
+import { ConfirmPopover, ErrorNote, api, formatMinutes, prepareLine } from "@ai/core";
 
 import {
   useDropSegment,
@@ -96,9 +96,8 @@ const KIND_LABEL: Record<string, string> = {
   closing: "Closing",
 };
 
-function minutes(value: number): string {
-  return Number.isInteger(value) ? `${value} min` : `${value.toFixed(1)} min`;
-}
+/** The core formatter (A07): "2 min", "1 min 30 s", never "1.5 min". */
+const minutes = formatMinutes;
 
 /** A face in a part's row, and how much of the next one shows beside it. */
 const FACE = 32;
@@ -486,12 +485,15 @@ export function PlanPreview({ sessionId }: { sessionId: string }) {
                   <span className="flex shrink-0 flex-col items-end gap-0.5 leading-normal">
                     {/* The same minutes as the list beside it: "1.5 min" there
                         and "02" here read as two plans (21 Dec, row 14). */}
-                    <span className="text-xl text-[#c9f4c8]">
-                      {Number.isInteger(segment.minutes)
-                        ? String(segment.minutes).padStart(2, "0")
-                        : segment.minutes.toFixed(1)}
-                    </span>
-                    <span className="text-[8px] text-[#adc4b8]">MIN</span>
+                    {/* A07: "2", never "02"; "1 min 30 s", never "1.5". */}
+                    {Number.isInteger(segment.minutes) ? (
+                      <>
+                        <span className="text-xl text-[#c9f4c8]">{segment.minutes}</span>
+                        <span className="text-[8px] text-[#adc4b8]">MIN</span>
+                      </>
+                    ) : (
+                      <span className="text-sm text-[#c9f4c8]">{formatMinutes(segment.minutes)}</span>
+                    )}
                   </span>
                 </li>
               ))}

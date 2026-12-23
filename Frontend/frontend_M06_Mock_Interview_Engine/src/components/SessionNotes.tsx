@@ -819,7 +819,8 @@ export function SessionNotes({ sessionId }: { sessionId: string }) {
         )}
         <div className="relative mt-5 grid grid-cols-3 gap-4 border-t border-line pt-5">
           <Stat value={data.questions.length} label={data.questions.length === 1 ? "question" : "questions"} />
-          <Stat value={`${minutes}/${data.minutes_planned}`} label="minutes" />
+          {/* A07: a length on its own, never a fraction of the chosen one ("2/15 minutes" read as a mark). */}
+          <Stat value={minutes} label={minutes === "1" ? "minute" : "minutes"} />
           <Stat value={hints} label={hints === 1 ? "hint taken" : "hints taken"} />
         </div>
         <div className="relative mt-5 flex flex-wrap gap-2">
