@@ -532,6 +532,7 @@ export function PlanPreview({ sessionId }: { sessionId: string }) {
                 confirmLabel="Discard"
                 cancelLabel="Keep the plan"
                 align="left"
+                className="w-full"
                 onConfirm={() => end.mutate("discarded_by_student", { onSuccess: () => navigate("/mock") })}
               >
                 {(trigger) => (

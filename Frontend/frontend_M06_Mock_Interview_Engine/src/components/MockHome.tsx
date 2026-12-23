@@ -24,7 +24,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
-import { ErrorNote, Icon, SkeletonRows, api, relativeDays } from "@ai/core";
+import { ConfirmPopover, ErrorNote, Icon, SkeletonRows, api, relativeDays } from "@ai/core";
 
 import {
   useCreateSession,
@@ -412,14 +412,13 @@ export function MockHome() {
 
   // "Start a new one instead" with one unfinished (good_and_bads #21,
   // 2026-11-22): M06 refuses a second interview while one is live (409), and
-  // the click looked dead. Now it asks once, ends the unfinished one (its
-  // notes are kept, as for any interview ended early), then plans the new one.
-  const [confirmNew, setConfirmNew] = useState(false);
+  // the click looked dead. Now it asks once (the shared confirm since the 24 Dec
+  // audit, A58), ends the unfinished one (its notes are kept, as for any
+  // interview ended early), then plans the new one.
   const [ending, setEnding] = useState(false);
   const [endError, setEndError] = useState<string | null>(null);
   const startOver = async () => {
     if (!unfinished) return startPlan();
-    if (!confirmNew) return setConfirmNew(true);
     setEnding(true);
     setEndError(null);
     try {
@@ -429,7 +428,6 @@ export function MockHome() {
       setEndError(e instanceof Error ? e.message : "The unfinished interview could not be ended.");
     } finally {
       setEnding(false);
-      setConfirmNew(false);
     }
   };
 
@@ -883,18 +881,26 @@ export function MockHome() {
                   Continue your interview
                   <Fig name="arrow-right-lg" size={17} />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void startOver()}
-                  disabled={create.isPending || ending}
-                  className="h-9 w-full rounded-lg bg-transparent text-[12px] text-[#adc4b8] underline-offset-2 hover:text-white hover:underline disabled:opacity-50"
+                <ConfirmPopover
+                  title="End it and start a new one?"
+                  consequence="The open interview ends here, and its notes are kept."
+                  confirmLabel="End and start new"
+                  cancelLabel="Keep it"
+                  align="left"
+                  className="w-full"
+                  onConfirm={() => void startOver()}
                 >
-                  {create.isPending || ending
-                    ? "Building your plan…"
-                    : confirmNew
-                      ? "End it and start a new one? Its notes are kept."
-                      : "Start a new one instead"}
-                </button>
+                  {(trigger) => (
+                    <button
+                      {...trigger}
+                      type="button"
+                      disabled={create.isPending || ending}
+                      className="h-9 w-full rounded-lg bg-transparent text-[12px] text-[#adc4b8] underline-offset-2 hover:text-white hover:underline disabled:opacity-50"
+                    >
+                      {create.isPending || ending ? "Building your plan…" : "Start a new one instead"}
+                    </button>
+                  )}
+                </ConfirmPopover>
                 {endError && <p className="text-[12px] text-[#f3b7a8]">{endError}</p>}
               </>
             ) : (
