@@ -689,7 +689,9 @@ function StatusStrip({
           </span>
         )}
       </span>
-      <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-2xs text-ink-soft">
+      {/* A85 (24 Dec audit): the status may wrap; the longer waiting lines (A28) and a 390 px screen both
+          pushed the header wider than the window. */}
+      <span className="flex min-w-0 items-center gap-1.5 text-2xs text-ink-soft">
         <span
           className={`status-dot ${tone} ${session.status === "live" ? "status-dot-live" : ""}`}
           style={{ color: "var(--color-session-listening)" }}
@@ -706,7 +708,7 @@ function StatusStrip({
             Wrapping up a little early
           </span>
         )}
-      <div className="ml-auto flex shrink-0 items-center gap-2">
+      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
         <VoiceToggle voice={voice} name={session.interviewer?.name ?? "the interviewer"} />
         {/* A79 (24 Dec audit): the clock doesn't tick while the panel works on an answer; the server stops it too. */}
         <TimeRemaining session={session} running={connected && !waiting} />
