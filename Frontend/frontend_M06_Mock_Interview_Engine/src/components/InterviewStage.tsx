@@ -1891,10 +1891,13 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
   const unheard = useRef(0);
   /** EC-11.15: an answer that could not be written down or sent — offline —
    *  kept here and sent when the network is back. Nothing is lost. */
+  // A80 (24 Dec audit, P0; the agreed interim): each held answer carries the question it was for, and is sent on
+  // reconnect only to that question, unchanged. A reconnect used to submit the old text to whatever was open.
   const unsent = useRef<
-    | { kind: "audio"; turn: HeldTurn }
+    | { kind: "audio"; turn: HeldTurn; turnId: string | null }
     | {
         kind: "text";
+        turnId: string | null;
         text: string;
         speechEndedAt?: number;
         asr?: { mean_confidence: number; unsure: [number, number][]; model?: string | null; language?: string | null };
@@ -1987,7 +1990,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
     if (turn.text === null && turn.audio && offline()) {
       // EC-11.15: the network went mid-answer. The audio is kept and written
       // down when it is back — the answer is not lost, and not "missed".
-      unsent.current = { kind: "audio", turn };
+      unsent.current = { kind: "audio", turn, turnId: data?.open_turn_id ?? null };
       setOfflineNote("You're offline — what you said is saved, and goes as your answer when you're back.");
       return;
     }
@@ -2607,7 +2610,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
           setDraft(spoken === undefined ? boxHad : typed);
           if (isOffline(err)) {
             // EC-11.15: and it goes again by itself when the network is back.
-            unsent.current = { kind: "text", text: typed, speechEndedAt, asr, audio };
+            unsent.current = { kind: "text", turnId: data.open_turn_id ?? null, text: typed, speechEndedAt, asr, audio };
             setOfflineNote("You're offline — your answer is in the box, and goes when you're back.");
             answer.reset();
           }
@@ -2634,14 +2637,33 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
     if (!item || !data?.open_turn_id || offline()) return;
     unsent.current = null;
     setOfflineNote(null);
+    // A80: the question moved on while the student was offline (another tab, the panel went on): nothing is sent
+    // to a question it wasn't for. A typed answer is still in the box; a spoken one is written into it.
+    const moved = item.turnId !== null && item.turnId !== data.open_turn_id;
     if (item.kind === "text") {
+      if (moved) {
+        setOfflineNote("You're back. The question moved on while you were offline, so your answer wasn't sent — it's in the box if you want it.");
+        return;
+      }
+      // Edited since it was held: the box has the newer words, and the student sends them.
+      if (draft.trim() && draft.trim() !== item.text.trim()) {
+        setOfflineNote("You're back. You changed your answer, so it wasn't sent by itself — send it when you're ready.");
+        return;
+      }
       submit(item.text, item.speechEndedAt, item.asr, item.audio);
       return;
     }
     const audio = item.turn.audio;
     if (!audio) return;
     transcribeOnServer(audio, askedNow())
-      .then((asr) => takeTurn({ ...item.turn, text: asr.text.trim(), asr }, "end"))
+      .then((asr) => {
+        if (moved) {
+          append(asr.text.trim());
+          setOfflineNote("You're back. The question moved on while you were offline, so what you said wasn't sent — it's in the box.");
+          return;
+        }
+        takeTurn({ ...item.turn, text: asr.text.trim(), asr }, "end");
+      })
       .catch(() => {
         unsent.current = item; // still not through: kept for the next try
       });
