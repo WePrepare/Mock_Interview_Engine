@@ -336,6 +336,7 @@ function EndInterview({ session, onEnd, busy }: { session: Session; onEnd: () =>
       {(trigger) => (
         <button
           {...trigger}
+          id="end-interview-trigger"
           type="button"
           disabled={busy}
           className="inline-flex h-9 items-center gap-2 rounded-full border border-contested-line bg-contested-soft px-4 text-sm font-semibold text-contested hover:bg-contested hover:text-white disabled:opacity-60"
@@ -362,6 +363,8 @@ function TimeRemaining({
   // A27 (24 Dec audit): once the interview is over the clock goes; "12:35 left" beside "Finished" read as a
   // timer the student had failed.
   const [announcement, setAnnouncement] = useState("");
+  // A68: only the last minute is said assertively; 10 and 5 minutes stay polite.
+  const [urgent, setUrgent] = useState("");
 
   // While live the clock only goes down: a snapshot that left the server
   // before a slow answer finished arrived seconds later and set the clock
@@ -393,9 +396,8 @@ function TimeRemaining({
       const mark = minutes * 60;
       if (left <= mark && left > mark - 60 && !announced.current.has(minutes)) {
         announced.current.add(minutes);
-        setAnnouncement(
-          `${minutes} minute${minutes === 1 ? "" : "s"} remaining`,
-        );
+        if (minutes === 1) setUrgent("1 minute remaining");
+        else setAnnouncement(`${minutes} minutes remaining`);
       }
     }
   }, [left]);
@@ -421,6 +423,9 @@ function TimeRemaining({
       )}
       <span aria-live="polite" className="sr-only">
         {announcement}
+      </span>
+      <span aria-live="assertive" className="sr-only">
+        {urgent}
       </span>
     </>
   );
@@ -649,7 +654,8 @@ function StatusStrip({
       </span>
       {/* A85 (24 Dec audit): the status may wrap; the longer waiting lines (A28) and a 390 px screen both
           pushed the header wider than the window. */}
-      <span className="flex min-w-0 items-center gap-1.5 text-2xs text-ink-soft">
+      {/* A68 (24 Dec audit): whose turn it is is said out loud, politely ("Ananya is speaking", "Your turn"). */}
+      <span role="status" aria-live="polite" className="flex min-w-0 items-center gap-1.5 text-2xs text-ink-soft">
         <span
           className={`status-dot ${tone} ${session.status === "live" ? "status-dot-live" : ""}`}
           style={{ color: "var(--color-session-listening)" }}
@@ -1088,7 +1094,8 @@ function HintButton({
       <Button variant="secondary" size="sm" onClick={onTake} disabled={busy}>
         Hint
       </Button>
-      <span className="text-2xs text-ink-faint">
+      {/* A69: captions readable, in the soft ink (they were 11 px of faint grey). */}
+      <span className="text-xs text-ink-soft">
         {kept < 100
           ? `this answer would then count for ${kept}%`
           : "no deduction for this one"}
@@ -1146,7 +1153,7 @@ function SkipButton({
       <Button variant="ghost" size="sm" onClick={onSkip} disabled={busy}>
         {label}
       </Button>
-      <span className={`hidden text-2xs sm:inline ${kind === "again" ? "font-medium text-ink-soft" : "text-ink-faint"}`}>
+      <span className={`hidden text-xs text-ink-soft sm:inline ${kind === "again" ? "font-medium" : ""}`}>
         {note}
       </span>
     </span>
@@ -2412,6 +2419,51 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
     supplementalActive,
   ]);
 
+  // A70 (24 Dec audit): the room by keyboard. M turns the mic on or off, H takes a hint, R repeats the question,
+  // Esc opens the End confirm (which asks first), ? shows the keys. Ctrl/Cmd+Enter already sends. None of them
+  // fire while the student is typing, so an answer can hold any letter. Re-bound each render to see the room now.
+  const [keysOpen, setKeysOpen] = useState(false);
+  useEffect(() => {
+    if (!data || data.status !== "live") return undefined;
+    const open = Boolean(data.open_turn_id) && !waiting;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      const typing = !!target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT" || target.isContentEditable);
+      if (event.key === "Escape") {
+        if (keysOpen) {
+          setKeysOpen(false);
+          return;
+        }
+        if (typing || document.querySelector("[role=dialog]")) return;
+        event.preventDefault();
+        document.getElementById("end-interview-trigger")?.click();
+        return;
+      }
+      if (typing) return;
+      const key = event.key.toLowerCase();
+      if (key === "?") {
+        event.preventDefault();
+        setKeysOpen((was) => !was);
+      } else if (key === "m" && dictation.supported && !codeMode && open) {
+        event.preventDefault();
+        if (dictation.listening) dictation.stop();
+        else {
+          voice.stop("mic");
+          dictation.start();
+        }
+      } else if (key === "h" && !data.in_closing && data.hint && open && !hint.isPending) {
+        event.preventDefault();
+        hint.mutate();
+      } else if (key === "r" && !data.in_closing && open && !repeat.isPending) {
+        event.preventDefault();
+        sayQuestionAgain();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   const notices = useMemo(
     () => [
       ...Object.values(data?.flags.degraded ?? {}),
@@ -3266,7 +3318,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
                 </span>
               </div>
               </div>
-              <p className="mt-2 text-center text-2xs text-ink-faint">
+              <p className="mt-2 text-center text-xs text-ink-soft">
                 {dictation.error
                   ? dictation.error
                   : freeMic && listening.error
@@ -3283,8 +3335,22 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
                     ? micNote
                   : keepNote
                     ? keepNote
-                    : "There is no score on this screen — the notes come at the end."}
+                    : "There is no score on this screen — the notes come at the end. Press ? for keys."}
               </p>
+              {keysOpen && (
+                <div role="dialog" aria-label="Keys in the room" className="mx-auto mt-2 max-w-md rounded-xl border border-line bg-surface p-4 text-sm text-ink shadow-raised">
+                  <p className="font-semibold">Keys in the room</p>
+                  <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-ink-soft">
+                    <dt className="font-mono text-ink">M</dt><dd>Mic on or off</dd>
+                    <dt className="font-mono text-ink">Ctrl + Enter</dt><dd>Send your answer</dd>
+                    <dt className="font-mono text-ink">H</dt><dd>Take a hint</dd>
+                    <dt className="font-mono text-ink">R</dt><dd>Repeat the question</dd>
+                    <dt className="font-mono text-ink">Esc</dt><dd>End the interview (asks first)</dd>
+                    <dt className="font-mono text-ink">?</dt><dd>Show or hide this list</dd>
+                  </dl>
+                  <p className="mt-2 text-xs text-ink-faint">Letters work when you're not typing in the answer box.</p>
+                </div>
+              )}
               {coachNote && (
                 // 2026-10-22: how the last answer was SAID, once it crossed a
                 // line (`delivery.py`) — one short note, never a verdict, and
