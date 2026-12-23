@@ -141,6 +141,7 @@ import type { HintOffer, PersonaCard, Session, TurnPart, TurnView } from "../typ
 import { Face } from "../ui/Face";
 import { StartError } from "./StartError";
 import { warmThought, warmUpcoming } from "../warm";
+import { newSendRecord, replayDecision, type SendRecord } from "../sendRecord";
 
 type Voice = InterviewerVoice;
 
@@ -1897,7 +1898,8 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
     | { kind: "audio"; turn: HeldTurn; turnId: string | null }
     | {
         kind: "text";
-        turnId: string | null;
+        /** A80: one send record per turn: its question and a submission id made once. */
+        record: SendRecord;
         text: string;
         speechEndedAt?: number;
         asr?: { mean_confidence: number; unsure: [number, number][]; model?: string | null; language?: string | null };
@@ -2557,6 +2559,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
       words?: { word: string; start_ms: number; end_ms: number }[] | null;
     },
     audio?: { audio: Blob; startedAt: number; endedAt: number },
+    held?: SendRecord,
   ) {
     const typed = (spoken ?? draft).trim();
     if (supplementalActive || !typed || !data?.open_turn_id || (spoken === undefined && listening.writing)) return;
@@ -2573,7 +2576,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
         .then((full) => {
           designAttached.current = true;
           try {
-            submit(full, speechEndedAt, asr, audio);
+            submit(full, speechEndedAt, asr, audio, held);
           } finally {
             designAttached.current = false;
             designFetching.current = false;
@@ -2597,9 +2600,12 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
     setPreview("");
     setRestoredDraft(false);
     const boxHad = draft;
+    // A80: one record per answer; a retry or a reconnect sends the same id.
+    const record = held ?? newSendRecord(data.open_turn_id, typed);
     answer.mutate(
       {
         question_turn_id: data.open_turn_id,
+        client_submission_id: record.submissionId,
         text,
         ...(asr ? { asr } : {}),
         ...(cut ? { completion_reason: "interrupted" as const } : {}),
@@ -2610,7 +2616,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
           setDraft(spoken === undefined ? boxHad : typed);
           if (isOffline(err)) {
             // EC-11.15: and it goes again by itself when the network is back.
-            unsent.current = { kind: "text", turnId: data.open_turn_id ?? null, text: typed, speechEndedAt, asr, audio };
+            unsent.current = { kind: "text", record, text: typed, speechEndedAt, asr, audio };
             setOfflineNote("You're offline — your answer is in the box, and goes when you're back.");
             answer.reset();
           }
@@ -2639,20 +2645,21 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
     setOfflineNote(null);
     // A80: the question moved on while the student was offline (another tab, the panel went on): nothing is sent
     // to a question it wasn't for. A typed answer is still in the box; a spoken one is written into it.
-    const moved = item.turnId !== null && item.turnId !== data.open_turn_id;
     if (item.kind === "text") {
-      if (moved) {
+      const decision = replayDecision(item.record, data.open_turn_id, draft);
+      if (decision === "moved") {
         setOfflineNote("You're back. The question moved on while you were offline, so your answer wasn't sent — it's in the box if you want it.");
         return;
       }
       // Edited since it was held: the box has the newer words, and the student sends them.
-      if (draft.trim() && draft.trim() !== item.text.trim()) {
+      if (decision === "edited") {
         setOfflineNote("You're back. You changed your answer, so it wasn't sent by itself — send it when you're ready.");
         return;
       }
-      submit(item.text, item.speechEndedAt, item.asr, item.audio);
+      submit(item.text, item.speechEndedAt, item.asr, item.audio, item.record);
       return;
     }
+    const moved = item.turnId !== null && item.turnId !== data.open_turn_id;
     const audio = item.turn.audio;
     if (!audio) return;
     transcribeOnServer(audio, askedNow())
