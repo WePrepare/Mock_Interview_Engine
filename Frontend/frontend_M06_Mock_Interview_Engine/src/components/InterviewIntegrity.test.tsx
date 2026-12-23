@@ -44,9 +44,12 @@ afterEach(() => {
   interview.status = "live";
 });
 
-it("only mounts Integrity after tracking is selected and unmounts it when the interview ends", () => {
+it("opens in Practice, and only mounts Integrity after tracking is chosen; unmounts it when the interview ends", () => {
   const rerender = show("interview-1");
-  expect(screen.queryByText("Interview stage")).toBeNull();
+  // A23 (24 Dec audit): Practice by default, nothing between Start and the first question.
+  expect(screen.getByText("Interview stage")).toBeTruthy();
+  expect(screen.getByText(/What we note: nothing about your window/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Change" }));
   fireEvent.click(screen.getByRole("button", { name: "Proctored" }));
   expect(screen.getByText("proctored in interview-1")).toBeTruthy();
   interview.status = "ended";
@@ -55,11 +58,11 @@ it("only mounts Integrity after tracking is selected and unmounts it when the in
   expect(screen.getByText("Interview stage")).toBeTruthy();
 });
 
-it("returns to the mode picker after declining and bypasses Integrity in practice", () => {
+it("returns to Practice after declining tracking, and bypasses Integrity there", () => {
   show("interview-2");
+  fireEvent.click(screen.getByRole("button", { name: "Change" }));
   fireEvent.click(screen.getByRole("button", { name: "Proctored" }));
   fireEvent.click(screen.getByRole("button", { name: "Decline" }));
-  fireEvent.click(screen.getByRole("button", { name: "Practice" }));
   expect(screen.queryByText("proctored in interview-2")).toBeNull();
   expect(screen.getByText("Interview stage")).toBeTruthy();
 });
@@ -68,6 +71,7 @@ it("asks a due follow-up and sends the answer through the separate Integrity end
   interview.post.mockResolvedValueOnce({ id: "flag", prompt: "Walk through a collision." })
     .mockResolvedValueOnce(undefined);
   show("interview-3");
+  fireEvent.click(screen.getByRole("button", { name: "Change" }));
   fireEvent.click(screen.getByRole("button", { name: "Proctored" }));
   expect(await screen.findByText("Walk through a collision.")).toBeTruthy();
   fireEvent.change(screen.getByRole("textbox", { name: "Your answer" }), { target: { value: "Compare the keys." } });

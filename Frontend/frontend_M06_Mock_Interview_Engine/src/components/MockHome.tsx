@@ -84,6 +84,8 @@ function StepHead({ n, title, note }: { n: string; title: string; note?: string 
 }
 
 const LENGTHS = [
+  // A first try (24 Dec audit, A43): the first session after the welcome is 10 minutes, so it is easy to finish.
+  { minutes: 10, label: "10 min", hint: "a first try" },
   { minutes: 15, label: "15 min", hint: "5–7 questions" },
   { minutes: 30, label: "30 min", hint: "a proper round" },
   { minutes: 45, label: "45 min", hint: "a full interview" },
@@ -278,7 +280,7 @@ function HistoryRow({ session }: { session: SessionSummary }) {
 
 export function MockHome() {
   const [params, setParams] = useSearchParams();
-  // `?minutes=15&mode=practice` — what Today and the welcome step send for a
+  // `?minutes=10&mode=practice` — what Today and the welcome step send for a
   // first interview. Anything else falls back to a 30-minute Mock.
   const asked = { minutes: Number(params.get("minutes")), mode: params.get("mode") as Mode | null };
   const [minutes, setMinutes] = useState(() =>
