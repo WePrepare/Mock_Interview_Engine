@@ -77,53 +77,69 @@ function RoomMode({ sessionId, candidateId, Wrapper }: {
   Wrapper: IntegrityWrapper;
 }) {
   const key = `m06:integrity-mode:${candidateId}:${sessionId}`;
-  const [mode, setMode] = useState<IntegrityMode | null>(() => {
+  // A23 (24 Dec audit): Practice by default, so nothing stands between Start and the first question. The gate
+  // used to ask "Choose an integrity mode" before every interview while the clock was already running. A
+  // monitored mode is only ever an explicit choice for this session; it is never carried over.
+  const [mode, setMode] = useState<IntegrityMode>(() => {
     try {
       const saved = localStorage.getItem(key);
-      if (saved === "practice" || saved === "self_assessed" || saved === "proctored") return saved;
+      if (saved === "self_assessed" || saved === "proctored") return saved;
     } catch {
       // The current tab can still use the room when storage is unavailable.
     }
-    return null;
+    return "practice";
   });
+  const [choosing, setChoosing] = useState(false);
 
-  function choose(next: IntegrityMode | null) {
+  function choose(next: IntegrityMode) {
     try {
-      if (next) localStorage.setItem(key, next);
-      else localStorage.removeItem(key);
+      if (next === "practice") localStorage.removeItem(key);
+      else localStorage.setItem(key, next);
     } catch {
       // Keep the selection in memory for this visit.
     }
     setMode(next);
+    setChoosing(false);
   }
 
-  if (mode === "practice") return <InterviewStage sessionId={sessionId} />;
-  if (mode) {
+  if (choosing) {
     return (
-      <Wrapper candidateId={candidateId} mode={mode} scope={sessionId} onDecline={() => choose(null)}>
-        {(_, integritySessionId) => <FollowupRoom sessionId={sessionId} integritySessionId={integritySessionId} />}
-      </Wrapper>
+      <section aria-labelledby="integrity-mode-title" className="mx-auto max-w-xl space-y-5 px-4 py-8">
+        <h1 id="integrity-mode-title" className="text-xl font-semibold text-ink">What we note in this interview</h1>
+        <div className="space-y-4">
+          <div>
+            <Button onClick={() => choose("practice")}>Practice</Button>
+            <p className="mt-1 text-sm text-ink-soft">Nothing is noted about your window.</p>
+          </div>
+          <div>
+            <Button variant="secondary" onClick={() => choose("self_assessed")}>Self-assessed</Button>
+            <p className="mt-1 text-sm text-ink-soft">Times you leave this window are noted, for your eyes only.</p>
+          </div>
+          <div>
+            <Button variant="secondary" onClick={() => choose("proctored")}>Proctored</Button>
+            <p className="mt-1 text-sm text-ink-soft">Times you leave this window are noted, with your consent, and your placement cell can see them.</p>
+          </div>
+        </div>
+      </section>
     );
   }
-
+  if (mode === "practice") {
+    return (
+      <>
+        <p className="mx-auto w-full max-w-6xl px-4 pt-3 text-xs text-ink-soft">
+          What we note: nothing about your window.{" "}
+          <button type="button" onClick={() => setChoosing(true)} className="font-medium text-brand underline-offset-2 hover:underline">
+            Change
+          </button>
+        </p>
+        <InterviewStage sessionId={sessionId} />
+      </>
+    );
+  }
   return (
-    <section aria-labelledby="integrity-mode-title" className="mx-auto max-w-xl space-y-5 px-4 py-8">
-      <h1 id="integrity-mode-title" className="text-xl font-semibold text-ink">Choose an integrity mode</h1>
-      <div className="space-y-4">
-        <div>
-          <Button onClick={() => choose("practice")}>Practice</Button>
-          <p className="mt-1 text-sm text-ink-soft">Nothing is noted about your window.</p>
-        </div>
-        <div>
-          <Button onClick={() => choose("self_assessed")}>Self-assessed</Button>
-          <p className="mt-1 text-sm text-ink-soft">Times you leave this window are noted, for your eyes only.</p>
-        </div>
-        <div>
-          <Button onClick={() => choose("proctored")}>Proctored</Button>
-          <p className="mt-1 text-sm text-ink-soft">Times you leave this window are noted, with your consent, and your placement cell can see them.</p>
-        </div>
-      </div>
-    </section>
+    <Wrapper candidateId={candidateId} mode={mode} scope={sessionId} onDecline={() => choose("practice")}>
+      {(_, integritySessionId) => <FollowupRoom sessionId={sessionId} integritySessionId={integritySessionId} />}
+    </Wrapper>
   );
 }
 

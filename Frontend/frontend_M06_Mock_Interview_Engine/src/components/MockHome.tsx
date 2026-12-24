@@ -24,7 +24,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
-import { ErrorNote, Icon, SkeletonRows, api, relativeDays } from "@ai/core";
+import { ConfirmPopover, ErrorNote, Icon, SkeletonRows, api, formatMinutes, relativeDays } from "@ai/core";
 
 import {
   useCreateSession,
@@ -84,6 +84,8 @@ function StepHead({ n, title, note }: { n: string; title: string; note?: string 
 }
 
 const LENGTHS = [
+  // A first try (24 Dec audit, A43): the first session after the welcome is 10 minutes, so it is easy to finish.
+  { minutes: 10, label: "10 min", hint: "a first try" },
   { minutes: 15, label: "15 min", hint: "5–7 questions" },
   { minutes: 30, label: "30 min", hint: "a proper round" },
   { minutes: 45, label: "45 min", hint: "a full interview" },
@@ -278,7 +280,7 @@ function HistoryRow({ session }: { session: SessionSummary }) {
 
 export function MockHome() {
   const [params, setParams] = useSearchParams();
-  // `?minutes=15&mode=practice` — what Today and the welcome step send for a
+  // `?minutes=10&mode=practice` — what Today and the welcome step send for a
   // first interview. Anything else falls back to a 30-minute Mock.
   const asked = { minutes: Number(params.get("minutes")), mode: params.get("mode") as Mode | null };
   const [minutes, setMinutes] = useState(() =>
@@ -410,14 +412,13 @@ export function MockHome() {
 
   // "Start a new one instead" with one unfinished (good_and_bads #21,
   // 2026-11-22): M06 refuses a second interview while one is live (409), and
-  // the click looked dead. Now it asks once, ends the unfinished one (its
-  // notes are kept, as for any interview ended early), then plans the new one.
-  const [confirmNew, setConfirmNew] = useState(false);
+  // the click looked dead. Now it asks once (the shared confirm since the 24 Dec
+  // audit, A58), ends the unfinished one (its notes are kept, as for any
+  // interview ended early), then plans the new one.
   const [ending, setEnding] = useState(false);
   const [endError, setEndError] = useState<string | null>(null);
   const startOver = async () => {
     if (!unfinished) return startPlan();
-    if (!confirmNew) return setConfirmNew(true);
     setEnding(true);
     setEndError(null);
     try {
@@ -427,7 +428,6 @@ export function MockHome() {
       setEndError(e instanceof Error ? e.message : "The unfinished interview could not be ended.");
     } finally {
       setEnding(false);
-      setConfirmNew(false);
     }
   };
 
@@ -847,9 +847,16 @@ export function MockHome() {
                     {part.who ? `${part.who.name.split(" ")[0]} · ${part.who.title.toLowerCase()}` : "Your panel"}
                   </span>
                 </span>
+                {/* Words and numbers (24 Dec audit, A07): "2", never "02"; a part that isn't whole minutes says its exact time. */}
                 <span className="flex shrink-0 flex-col items-end gap-0.5 leading-normal">
-                  <span className="text-xl text-[#c9f4c8]">{String(part.m).padStart(2, "0")}</span>
-                  <span className="text-[8px] text-[#adc4b8]">MIN</span>
+                  {Number.isInteger(part.m) ? (
+                    <>
+                      <span className="text-xl text-[#c9f4c8]">{part.m}</span>
+                      <span className="text-[8px] text-[#adc4b8]">MIN</span>
+                    </>
+                  ) : (
+                    <span className="text-sm text-[#c9f4c8]">{formatMinutes(part.m)}</span>
+                  )}
                 </span>
               </li>
             ))}
@@ -881,18 +888,26 @@ export function MockHome() {
                   Continue your interview
                   <Fig name="arrow-right-lg" size={17} />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void startOver()}
-                  disabled={create.isPending || ending}
-                  className="h-9 w-full rounded-lg bg-transparent text-[12px] text-[#adc4b8] underline-offset-2 hover:text-white hover:underline disabled:opacity-50"
+                <ConfirmPopover
+                  title="End it and start a new one?"
+                  consequence="The open interview ends here, and its notes are kept."
+                  confirmLabel="End and start new"
+                  cancelLabel="Keep it"
+                  align="left"
+                  className="w-full"
+                  onConfirm={() => void startOver()}
                 >
-                  {create.isPending || ending
-                    ? "Building your plan…"
-                    : confirmNew
-                      ? "End it and start a new one? Its notes are kept."
-                      : "Start a new one instead"}
-                </button>
+                  {(trigger) => (
+                    <button
+                      {...trigger}
+                      type="button"
+                      disabled={create.isPending || ending}
+                      className="h-9 w-full rounded-lg bg-transparent text-[12px] text-[#adc4b8] underline-offset-2 hover:text-white hover:underline disabled:opacity-50"
+                    >
+                      {create.isPending || ending ? "Building your plan…" : "Start a new one instead"}
+                    </button>
+                  )}
+                </ConfirmPopover>
                 {endError && <p className="text-[12px] text-[#f3b7a8]">{endError}</p>}
               </>
             ) : (

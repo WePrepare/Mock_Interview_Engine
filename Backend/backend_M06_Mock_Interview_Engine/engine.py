@@ -1353,6 +1353,7 @@ class Engine:
         *,
         asr: dict | None = None,
         completion_reason: str | None = None,
+        client_submission_id: str | None = None,
     ) -> SessionState:
         row = self.row(session_id)
         self.back(session_id)
@@ -1374,6 +1375,10 @@ class Engine:
         payload = self._answer_payload(row, answer_index, question_turn_id, text, asr)
         if completion_reason:
             payload["completion_reason"] = completion_reason
+        if client_submission_id:
+            # A80: which try of which answer this was, kept with it (the browser sends the same id
+            # on every try).
+            payload["client_submission_id"] = client_submission_id
         # M11's FR-11.6: the thinking done while the student paused is used
         # only for these exact words — anything else and the model is asked.
         ahead = prefill.take(session_id, question_turn_id)
@@ -1391,6 +1396,9 @@ class Engine:
                 step="answer",
                 turn_index=answer_index,
                 payload=payload,
+                # A79: the answer stops the student's clock at the engine's own now, the same
+                # clock every pacing decision reads (utcnow in production; a test's clock in tests).
+                at=self.clock(),
             )
         except InvalidTransition as exc:
             self._replay = None

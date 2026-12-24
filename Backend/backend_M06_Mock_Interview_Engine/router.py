@@ -258,6 +258,9 @@ class AnswerIn(BaseModel):
     #: the microphone cut it off — the interviewer asks them to finish instead
     #: of judging half an answer. `submit` when absent.
     completion_reason: CompletionReason | None = None
+    #: A80 (24 Dec audit): the browser's id for this one answer, the same on every try of it.
+    #: Recorded with the answer; a retry is still recognised by the turn and the words (AC-6.16).
+    client_submission_id: str | None = Field(default=None, max_length=64)
 
 
 class InterruptionIn(BaseModel):
@@ -1468,6 +1471,7 @@ def answer(
             body.text,
             asr=body.asr.model_dump(mode="json") if body.asr else None,
             completion_reason=body.completion_reason,
+            client_submission_id=body.client_submission_id,
         )
     except SessionNotFound as exc:
         raise HTTPException(status_code=404, detail="No such session.") from exc

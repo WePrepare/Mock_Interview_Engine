@@ -279,6 +279,60 @@ def test_a_pause_at_turn_20_resumed_four_minutes_later(db):
 # ── AC-6.16: a retried request ───────────────────────────────────────────
 
 
+def test_out_of_time_the_answer_in_progress_is_taken_then_the_panel_wraps_up(db):
+    """The owner's call (24 Dec): when the time runs out mid-question, the student finishes the
+    answer they're on. It is recorded as their answer, and the panel moves to the closing instead
+    of asking another question."""
+    clock = Clock()
+    engine = held_engine(db, clock=clock)
+    row = session(engine, minutes=20)
+    state = drive_to_turn(engine, row, 3)
+    open_turn = state.open_turn_id
+    asked_before = state.questions_asked
+    clock.at(60 * 60)  # well past the 20 minutes
+    after = engine.answer(row.id, open_turn, HELD)
+    answers = [e for e in events(engine, row, "answer.received")]
+    assert any(e.get("question_turn_id") == str(open_turn) for e in answers)
+    live = [s for s in after.plan.segments if s.index == after.current_segment]
+    in_closing = bool(live) and live[0].kind == "closing"
+    assert in_closing or after.status is SessionStatus.ended
+    assert after.questions_asked <= asked_before + 1
+
+
+def test_a80_one_submission_is_one_answer_and_keeps_its_id(db):
+    """A80 (24 Dec audit): the browser sends one answer with the same id on every try.
+    Sent twice (a reconnect), it is one answer, recorded with its id."""
+    engine = held_engine(db)
+    row = session(engine, minutes=45)
+    state = drive_to_turn(engine, row, 3)
+    open_turn = state.open_turn_id
+    engine.answer(row.id, open_turn, HELD, client_submission_id="sub-1")
+    engine.answer(row.id, open_turn, HELD, client_submission_id="sub-1")
+    received = [
+        e
+        for e in events(engine, row, "answer.received")
+        if e.get("question_turn_id") == str(open_turn)
+    ]
+    assert len(received) == 1
+    assert received[0].get("client_submission_id") == "sub-1"
+
+
+def test_a80_an_old_answer_never_lands_on_a_question_that_moved_on(db):
+    """A80: the question was answered (another tab, a reconnect raced it). A different held
+    answer for the same question is refused, never recorded as a second answer."""
+    from backend_M06_Mock_Interview_Engine.engine import AnswerRejected
+
+    engine = held_engine(db)
+    row = session(engine, minutes=45)
+    state = drive_to_turn(engine, row, 3)
+    open_turn = state.open_turn_id
+    engine.answer(row.id, open_turn, HELD, client_submission_id="sub-1")
+    with pytest.raises(AnswerRejected):
+        engine.answer(
+            row.id, open_turn, "An older draft of the answer.", client_submission_id="sub-0"
+        )
+
+
 @pytest.mark.gate
 def test_a_retried_answer_is_one_answer(db):
     """The browser times out and posts the same answer again: one answer,

@@ -80,6 +80,7 @@ import {
   serverAsrAvailable,
   setBackdropSeed,
   setKeepingAnswers,
+  ConfirmPopover,
   InterviewerPhoto,
   TalkingHead,
   transcribeOnServer,
@@ -140,6 +141,7 @@ import type { HintOffer, PersonaCard, Session, TurnPart, TurnView } from "../typ
 import { Face } from "../ui/Face";
 import { StartError } from "./StartError";
 import { warmThought, warmUpcoming } from "../warm";
+import { newSendRecord, replayDecision, type SendRecord } from "../sendRecord";
 
 type Voice = InterviewerVoice;
 
@@ -309,6 +311,47 @@ function clock(seconds: number): string {
 }
 
 /** The timer, announced at 10, 5 and 1 minute (spec §8, accessibility). */
+/** Answers the student gave in this session. */
+function answeredCount(session: Session): number {
+  return session.transcript.filter((turn) => turn.role === "candidate").length;
+}
+
+/**
+ * A27 (24 Dec audit): End asks once. One click used to end the interview, next to Pause. The confirm opens from
+ * the button, "Keep going" has the focus, and Escape keeps going.
+ */
+function EndInterview({ session, onEnd, busy }: { session: Session; onEnd: () => void; busy: boolean }) {
+  // The shared confirm (24 Dec audit, A58): the same popover as Discard and Remove on the plan page.
+  return (
+    <ConfirmPopover
+      title="End this interview?"
+      consequence={
+        answeredCount(session) > 0
+          ? "You'll get notes on what you answered."
+          : "You haven't answered yet, so there will be nothing to mark."
+      }
+      confirmLabel="End interview"
+      cancelLabel="Keep going"
+      onConfirm={onEnd}
+    >
+      {(trigger) => (
+        <button
+          {...trigger}
+          id="end-interview-trigger"
+          type="button"
+          disabled={busy}
+          className="inline-flex h-9 items-center gap-2 rounded-full border border-contested-line bg-contested-soft px-4 text-sm font-semibold text-contested hover:bg-contested hover:text-white disabled:opacity-60"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M3 14c4-4 14-4 18 0l-2.5 2.5-3-1.5v-2.2c-2-.7-4-.7-6 0V15l-3 1.5Z" />
+          </svg>
+          End interview
+        </button>
+      )}
+    </ConfirmPopover>
+  );
+}
+
 function TimeRemaining({
   session,
   running,
@@ -318,7 +361,11 @@ function TimeRemaining({
 }) {
   const [left, setLeft] = useState(session.time_remaining_s);
   const announced = useRef<Set<number>>(new Set());
+  // A27 (24 Dec audit): once the interview is over the clock goes; "12:35 left" beside "Finished" read as a
+  // timer the student had failed.
   const [announcement, setAnnouncement] = useState("");
+  // A68: only the last minute is said assertively; 10 and 5 minutes stay polite.
+  const [urgent, setUrgent] = useState("");
 
   // While live the clock only goes down: a snapshot that left the server
   // before a slow answer finished arrived seconds later and set the clock
@@ -350,13 +397,28 @@ function TimeRemaining({
       const mark = minutes * 60;
       if (left <= mark && left > mark - 60 && !announced.current.has(minutes)) {
         announced.current.add(minutes);
-        setAnnouncement(
-          `${minutes} minute${minutes === 1 ? "" : "s"} remaining`,
-        );
+        if (minutes === 1) setUrgent("1 minute remaining");
+        else setAnnouncement(`${minutes} minutes remaining`);
       }
     }
   }, [left]);
 
+  if (session.status !== "live" && session.status !== "paused") return null;
+  // The owner's call (24 Dec): when the time runs out the student finishes the answer they're on; the panel takes
+  // it and then wraps up (the engine moves to the closing at the next boundary). "0:00 left" beside "Your turn"
+  // read as a timer they had failed, so at zero the room says what happens instead.
+  if (left <= 0 && session.status === "live") {
+    return (
+      <>
+        <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs font-medium text-ink" title="Time's up">
+          Time's up · finish this answer
+        </span>
+        <span aria-live="polite" className="sr-only">
+          Time's up. Finish this answer, and the interview wraps up after it.
+        </span>
+      </>
+    );
+  }
   return (
     <>
       <span
@@ -377,6 +439,9 @@ function TimeRemaining({
       )}
       <span aria-live="polite" className="sr-only">
         {announcement}
+      </span>
+      <span aria-live="assertive" className="sr-only">
+        {urgent}
       </span>
     </>
   );
@@ -466,11 +531,29 @@ function StatusStrip({
         : state === "yours"
           ? "bg-session-listening"
           : "bg-session-idle";
+  // A28 (24 Dec audit): an honest wait. The same "Reading your answer" for 2 s and for 45 s left the student
+  // guessing whether it had broken.
+  const [waitedS, setWaitedS] = useState(0);
+  useEffect(() => {
+    if (state !== "reading") {
+      setWaitedS(0);
+      return;
+    }
+    const began = Date.now();
+    const timer = window.setInterval(() => setWaitedS(Math.floor((Date.now() - began) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [state]);
   const label =
     session.status === "paused"
       ? "Paused"
       : state === "reading"
-        ? "Reading your answer"
+        ? waitedS >= 30
+          ? "Still waiting on our side. Your answer is safe, and your clock is stopped."
+          : waitedS >= 15
+            ? "This is slow on our side. Your clock is stopped."
+            : waitedS >= 6
+              ? `${firstName(asking)} is reading your answer`
+              : "Reading your answer"
         : state === "speaking"
           ? `${firstName(shown)} is speaking`
           : state === "holding" && joining
@@ -585,7 +668,10 @@ function StatusStrip({
           </span>
         )}
       </span>
-      <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-2xs text-ink-soft">
+      {/* A85 (24 Dec audit): the status may wrap; the longer waiting lines (A28) and a 390 px screen both
+          pushed the header wider than the window. */}
+      {/* A68 (24 Dec audit): whose turn it is is said out loud, politely ("Ananya is speaking", "Your turn"). */}
+      <span role="status" aria-live="polite" className="flex min-w-0 items-center gap-1.5 text-2xs text-ink-soft">
         <span
           className={`status-dot ${tone} ${session.status === "live" ? "status-dot-live" : ""}`}
           style={{ color: "var(--color-session-listening)" }}
@@ -602,9 +688,10 @@ function StatusStrip({
             Wrapping up a little early
           </span>
         )}
-      <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+      <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
         <VoiceToggle voice={voice} name={session.interviewer?.name ?? "the interviewer"} />
-        <TimeRemaining session={session} running={connected} />
+        {/* A79 (24 Dec audit): the clock doesn't tick while the panel works on an answer; the server stops it too. */}
+        <TimeRemaining session={session} running={connected && !waiting} />
         {!connected && session.status === "live" && (
           <span className="text-2xs text-session-degraded" title="Reconnecting to the live feed">
             offline
@@ -623,17 +710,7 @@ function StatusStrip({
           </Button>
         )}
         {(session.status === "live" || session.status === "paused") && (
-          <button
-            type="button"
-            onClick={onEnd}
-            disabled={busy}
-            className="inline-flex h-9 items-center gap-2 rounded-full border border-[#dc2626]/40 bg-[#dc2626]/10 px-4 text-sm font-semibold text-[#dc2626] hover:bg-[#dc2626] hover:text-white disabled:opacity-60"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M3 14c4-4 14-4 18 0l-2.5 2.5-3-1.5v-2.2c-2-.7-4-.7-6 0V15l-3 1.5Z" />
-            </svg>
-            End interview
-          </button>
+          <EndInterview session={session} onEnd={onEnd} busy={busy} />
         )}
       </div>
     </div>
@@ -927,8 +1004,11 @@ function Turn({
   fallback,
   speakingPart,
   shown = () => true,
+  cardQuestion,
 }: {
   turn: TurnView;
+  /** The open question as the card above shows it (A25): not printed a second time here. */
+  cardQuestion?: string;
   nameOf: (id: string) => string;
   /** Who said a line that does not say (an event from before speakers). */
   fallback: string | null;
@@ -963,12 +1043,27 @@ function Turn({
           persona={group.speaker_id || fallback}
           speaking={group.at.some((index) => speakingPart === partKey(turn, index))}
         >
-          {group.at.map((index, n) => (
-            <Fragment key={index}>
-              {n > 0 && " "}
-              <HeardText text={parts[index]!.text} index={index} turn={turn} />
-            </Fragment>
-          ))}
+          {group.at.map((index, n) => {
+            // A25 (24 Dec audit): the transcript keeps every question, but the open one is already in the card
+            // above; only that duplicate is cut, to a pointer.
+            const text = parts[index]!.text;
+            const question = cardQuestion?.trim();
+            const at = question ? text.trim().lastIndexOf(question) : -1;
+            const duplicate = question && at >= 0 && text.trim().endsWith(question);
+            return (
+              <Fragment key={index}>
+                {n > 0 && " "}
+                {duplicate ? (
+                  <>
+                    {at > 0 && <>{text.trim().slice(0, at).trimEnd()} </>}
+                    <span className="text-sm text-ink-faint">(the question is in the card above)</span>
+                  </>
+                ) : (
+                  <HeardText text={text} index={index} turn={turn} />
+                )}
+              </Fragment>
+            );
+          })}
         </Said>
       ))}
     </div>
@@ -1033,7 +1128,8 @@ function HintButton({
       <Button variant="secondary" size="sm" onClick={onTake} disabled={busy}>
         Hint
       </Button>
-      <span className="text-2xs text-ink-faint">
+      {/* A69: captions readable, in the soft ink (they were 11 px of faint grey). */}
+      <span className="text-xs text-ink-soft">
         {kept < 100
           ? `this answer would then count for ${kept}%`
           : "no deduction for this one"}
@@ -1091,7 +1187,7 @@ function SkipButton({
       <Button variant="ghost" size="sm" onClick={onSkip} disabled={busy}>
         {label}
       </Button>
-      <span className={`hidden text-2xs sm:inline ${kind === "again" ? "font-medium text-ink-soft" : "text-ink-faint"}`}>
+      <span className={`hidden text-xs text-ink-soft sm:inline ${kind === "again" ? "font-medium" : ""}`}>
         {note}
       </span>
     </span>
@@ -1572,6 +1668,44 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
   const convoRef = useRef<HTMLDivElement | null>(null);
 
   const data = session.data;
+  // A77 (24 Dec audit): an unsent answer survives a reload, on this tab, for the same open question only.
+  // Losing a half-said thought while the panel waits is worse than losing a preference.
+  const draftKey = `m06:draft:${sessionId}`;
+  const openTurnId = data?.open_turn_id ?? null;
+  const [restoredDraft, setRestoredDraft] = useState(false);
+  const restoredFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!openTurnId || restoredFor.current === openTurnId) return;
+    restoredFor.current = openTurnId;
+    try {
+      const kept = JSON.parse(sessionStorage.getItem(draftKey) ?? "null") as { turn: string; text: string } | null;
+      if (kept && kept.turn === openTurnId && kept.text.trim()) {
+        setDraft((current) => (current.trim() ? current : kept.text));
+        setRestoredDraft(true);
+      }
+    } catch {
+      /* storage unavailable: nothing was kept, nothing to restore */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openTurnId]);
+  // Written 250 ms after typing stops, and at once when the page is being left (a reload mid-sentence).
+  useEffect(() => {
+    if (!openTurnId) return;
+    const write = () => {
+      try {
+        if (draft.trim()) sessionStorage.setItem(draftKey, JSON.stringify({ turn: openTurnId, text: draft }));
+        else sessionStorage.removeItem(draftKey);
+      } catch {
+        /* storage unavailable: the box still holds it for this page */
+      }
+    };
+    const timer = window.setTimeout(write, 250);
+    window.addEventListener("pagehide", write);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pagehide", write);
+    };
+  }, [draft, openTurnId, draftKey]);
 
   // ── Live coding in the room (M07) ──────────────────────────────────────────
   // Only the panel opens it, and only by asking a coding question (the open
@@ -1773,10 +1907,14 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
   const unheard = useRef(0);
   /** EC-11.15: an answer that could not be written down or sent — offline —
    *  kept here and sent when the network is back. Nothing is lost. */
+  // A80 (24 Dec audit, P0; the agreed interim): each held answer carries the question it was for, and is sent on
+  // reconnect only to that question, unchanged. A reconnect used to submit the old text to whatever was open.
   const unsent = useRef<
-    | { kind: "audio"; turn: HeldTurn }
+    | { kind: "audio"; turn: HeldTurn; turnId: string | null }
     | {
         kind: "text";
+        /** A80: one send record per turn: its question and a submission id made once. */
+        record: SendRecord;
         text: string;
         speechEndedAt?: number;
         asr?: { mean_confidence: number; unsure: [number, number][]; model?: string | null; language?: string | null };
@@ -1869,7 +2007,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
     if (turn.text === null && turn.audio && offline()) {
       // EC-11.15: the network went mid-answer. The audio is kept and written
       // down when it is back — the answer is not lost, and not "missed".
-      unsent.current = { kind: "audio", turn };
+      unsent.current = { kind: "audio", turn, turnId: data?.open_turn_id ?? null };
       setOfflineNote("You're offline — what you said is saved, and goes as your answer when you're back.");
       return;
     }
@@ -2159,9 +2297,9 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
       away.current = null;
       if (!was || Date.now() - was.at < 2000) return;
       if (linesNow.current > was.lines || was.speaking) {
-        setAwayNote(
-          "You were in another tab while the interviewer was speaking — the question is just above, and \"Repeat the question\" says it again.",
-        );
+        // A92 (24 Dec audit): never "tab" or "window" here. Practice promises nothing about the window is noted,
+        // and this read as being caught. Same trigger, a helping line instead.
+        setAwayNote("Missed that? The question is just above, and \"Repeat the question\" says it again.");
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -2319,6 +2457,51 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
     supplementalActive,
   ]);
 
+  // A70 (24 Dec audit): the room by keyboard. M turns the mic on or off, H takes a hint, R repeats the question,
+  // Esc opens the End confirm (which asks first), ? shows the keys. Ctrl/Cmd+Enter already sends. None of them
+  // fire while the student is typing, so an answer can hold any letter. Re-bound each render to see the room now.
+  const [keysOpen, setKeysOpen] = useState(false);
+  useEffect(() => {
+    if (!data || data.status !== "live") return undefined;
+    const open = Boolean(data.open_turn_id) && !waiting;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      const typing = !!target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT" || target.isContentEditable);
+      if (event.key === "Escape") {
+        if (keysOpen) {
+          setKeysOpen(false);
+          return;
+        }
+        if (typing || document.querySelector("[role=dialog]")) return;
+        event.preventDefault();
+        document.getElementById("end-interview-trigger")?.click();
+        return;
+      }
+      if (typing) return;
+      const key = event.key.toLowerCase();
+      if (key === "?") {
+        event.preventDefault();
+        setKeysOpen((was) => !was);
+      } else if (key === "m" && dictation.supported && !codeMode && open) {
+        event.preventDefault();
+        if (dictation.listening) dictation.stop();
+        else {
+          voice.stop("mic");
+          dictation.start();
+        }
+      } else if (key === "h" && !data.in_closing && data.hint && open && !hint.isPending) {
+        event.preventDefault();
+        hint.mutate();
+      } else if (key === "r" && !data.in_closing && open && !repeat.isPending) {
+        event.preventDefault();
+        sayQuestionAgain();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   const notices = useMemo(
     () => [
       ...Object.values(data?.flags.degraded ?? {}),
@@ -2391,6 +2574,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
       words?: { word: string; start_ms: number; end_ms: number }[] | null;
     },
     audio?: { audio: Blob; startedAt: number; endedAt: number },
+    held?: SendRecord,
   ) {
     const typed = (spoken ?? draft).trim();
     if (supplementalActive || !typed || !data?.open_turn_id || (spoken === undefined && listening.writing)) return;
@@ -2407,7 +2591,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
         .then((full) => {
           designAttached.current = true;
           try {
-            submit(full, speechEndedAt, asr, audio);
+            submit(full, speechEndedAt, asr, audio, held);
           } finally {
             designAttached.current = false;
             designFetching.current = false;
@@ -2429,10 +2613,14 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
     setDraft("");
     setSpoken("");
     setPreview("");
+    setRestoredDraft(false);
     const boxHad = draft;
+    // A80: one record per answer; a retry or a reconnect sends the same id.
+    const record = held ?? newSendRecord(data.open_turn_id, typed);
     answer.mutate(
       {
         question_turn_id: data.open_turn_id,
+        client_submission_id: record.submissionId,
         text,
         ...(asr ? { asr } : {}),
         ...(cut ? { completion_reason: "interrupted" as const } : {}),
@@ -2443,7 +2631,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
           setDraft(spoken === undefined ? boxHad : typed);
           if (isOffline(err)) {
             // EC-11.15: and it goes again by itself when the network is back.
-            unsent.current = { kind: "text", text: typed, speechEndedAt, asr, audio };
+            unsent.current = { kind: "text", record, text: typed, speechEndedAt, asr, audio };
             setOfflineNote("You're offline — your answer is in the box, and goes when you're back.");
             answer.reset();
           }
@@ -2470,14 +2658,34 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
     if (!item || !data?.open_turn_id || offline()) return;
     unsent.current = null;
     setOfflineNote(null);
+    // A80: the question moved on while the student was offline (another tab, the panel went on): nothing is sent
+    // to a question it wasn't for. A typed answer is still in the box; a spoken one is written into it.
     if (item.kind === "text") {
-      submit(item.text, item.speechEndedAt, item.asr, item.audio);
+      const decision = replayDecision(item.record, data.open_turn_id, draft);
+      if (decision === "moved") {
+        setOfflineNote("You're back. The question moved on while you were offline, so your answer wasn't sent — it's in the box if you want it.");
+        return;
+      }
+      // Edited since it was held: the box has the newer words, and the student sends them.
+      if (decision === "edited") {
+        setOfflineNote("You're back. You changed your answer, so it wasn't sent by itself — send it when you're ready.");
+        return;
+      }
+      submit(item.text, item.speechEndedAt, item.asr, item.audio, item.record);
       return;
     }
+    const moved = item.turnId !== null && item.turnId !== data.open_turn_id;
     const audio = item.turn.audio;
     if (!audio) return;
     transcribeOnServer(audio, askedNow())
-      .then((asr) => takeTurn({ ...item.turn, text: asr.text.trim(), asr }, "end"))
+      .then((asr) => {
+        if (moved) {
+          append(asr.text.trim());
+          setOfflineNote("You're back. The question moved on while you were offline, so what you said wasn't sent — it's in the box.");
+          return;
+        }
+        takeTurn({ ...item.turn, text: asr.text.trim(), asr }, "end");
+      })
       .catch(() => {
         unsent.current = item; // still not through: kept for the next try
       });
@@ -2522,10 +2730,22 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
                     fallback={data.interviewer?.id ?? null}
                     speakingPart={voice.speakingPart}
                     shown={reveal.shown}
+                    cardQuestion={tiled && turn.turn_id === data.open_turn_id ? (currentQuestion ?? undefined) : undefined}
                   />
                 </Fragment>
               );
             })}
+
+            {/* A77: the answer stays in view from the moment it is sent, marked as sending, until the
+                transcript holds it. The box clearing with nothing in its place read as the answer vanishing. */}
+            {answer.isPending && answer.variables?.text && (
+              <div className="flex justify-end" aria-live="polite">
+                <div className="max-w-[85%] rounded-2xl rounded-br-md border border-brand-line bg-brand-soft px-4 py-3">
+                  <p className="text-2xs font-medium text-brand">You · sending</p>
+                  <p className="turn-candidate mt-1 whitespace-pre-wrap">{answer.variables.text}</p>
+                </div>
+              </div>
+            )}
 
             {/* The line writing itself — unless the voice is to be heard,
                 when it appears as it is said instead. */}
@@ -2838,6 +3058,21 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
               <label htmlFor="answer" className="sr-only">
                 Your answer
               </label>
+              {restoredDraft && draft.trim() && (
+                <p className="mb-2 px-1 text-xs text-ink-soft" role="status">
+                  We kept what you'd typed on this tab.{" "}
+                  <button
+                    type="button"
+                    className="font-medium text-brand underline-offset-2 hover:underline"
+                    onClick={() => {
+                      setDraft("");
+                      setRestoredDraft(false);
+                    }}
+                  >
+                    Clear it
+                  </button>
+                </p>
+              )}
               <div className="overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-raised focus-within:border-brand">
               <textarea
                 id="answer"
@@ -3146,7 +3381,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
                 </span>
               </div>
               </div>
-              <p className="mt-2 text-center text-2xs text-ink-faint">
+              <p className="mt-2 text-center text-xs text-ink-soft">
                 {dictation.error
                   ? dictation.error
                   : freeMic && listening.error
@@ -3163,8 +3398,22 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
                     ? micNote
                   : keepNote
                     ? keepNote
-                    : "There is no score on this screen — the notes come at the end."}
+                    : "There is no score on this screen — the notes come at the end. Press ? for keys."}
               </p>
+              {keysOpen && (
+                <div role="dialog" aria-label="Keys in the room" className="mx-auto mt-2 max-w-md rounded-xl border border-line bg-surface p-4 text-sm text-ink shadow-raised">
+                  <p className="font-semibold">Keys in the room</p>
+                  <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-ink-soft">
+                    <dt className="font-mono text-ink">M</dt><dd>Mic on or off</dd>
+                    <dt className="font-mono text-ink">Ctrl + Enter</dt><dd>Send your answer</dd>
+                    <dt className="font-mono text-ink">H</dt><dd>Take a hint</dd>
+                    <dt className="font-mono text-ink">R</dt><dd>Repeat the question</dd>
+                    <dt className="font-mono text-ink">Esc</dt><dd>End the interview (asks first)</dd>
+                    <dt className="font-mono text-ink">?</dt><dd>Show or hide this list</dd>
+                  </dl>
+                  <p className="mt-2 text-xs text-ink-faint">Letters work when you're not typing in the answer box.</p>
+                </div>
+              )}
               {coachNote && (
                 // 2026-10-22: how the last answer was SAID, once it crossed a
                 // line (`delivery.py`) — one short note, never a verdict, and
@@ -3246,21 +3495,30 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
             </form>
           ) : (
             <section className="mt-10 rounded-2xl border border-brand-line bg-brand-soft p-6 text-center">
+              {/* A27 (24 Dec audit): the goodbye matches how it ended. "That's time." only when the clock ran out;
+                  nothing promised for an interview with no answer. */}
               <h2 className="text-lg font-semibold text-ink">
                 {data.end_reason === "system_failure"
                   ? "That one's on us."
                   : data.kind === "drill"
                     ? "That's the drill."
-                    : "That's time."}
+                    : data.end_reason === "ended_by_student"
+                      ? answeredCount(data) > 0
+                        ? "Good place to stop."
+                        : "You didn't answer this time, and that's fine."
+                      : "That's time."}
               </h2>
               <p className="mt-1 text-sm text-ink-soft">
-                Your notes are ready — what was asked, how far each question
-                went, and where it stopped.
+                {answeredCount(data) > 0
+                  ? "Your notes are ready: what was asked, how far each question went, and where it stopped."
+                  : "The question will be here next time."}
               </p>
               <div className="mt-5 flex justify-center gap-2">
-                <Button onClick={() => navigate(`/mock/${sessionId}/report`)}>
-                  See the notes
-                </Button>
+                {answeredCount(data) > 0 ? (
+                  <Button onClick={() => navigate(`/mock/${sessionId}/report`)}>See the notes</Button>
+                ) : (
+                  <Button onClick={() => navigate("/mock")}>Try again</Button>
+                )}
                 <Link
                   to="/mock"
                   className="inline-flex items-center rounded-lg px-3 py-1.5 text-sm text-ink-soft hover:text-ink"

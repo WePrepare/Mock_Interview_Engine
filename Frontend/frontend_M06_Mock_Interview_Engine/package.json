@@ -14,6 +14,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ai/core": "github:WePrepare/Platform_Core#v0.39.0"
+    "@ai/core": "github:WePrepare/Platform_Core#v0.48.0"
   }
 }
