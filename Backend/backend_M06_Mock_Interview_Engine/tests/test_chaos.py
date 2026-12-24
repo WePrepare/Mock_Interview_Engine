@@ -279,6 +279,26 @@ def test_a_pause_at_turn_20_resumed_four_minutes_later(db):
 # ── AC-6.16: a retried request ───────────────────────────────────────────
 
 
+def test_out_of_time_the_answer_in_progress_is_taken_then_the_panel_wraps_up(db):
+    """The owner's call (24 Dec): when the time runs out mid-question, the student finishes the
+    answer they're on. It is recorded as their answer, and the panel moves to the closing instead
+    of asking another question."""
+    clock = Clock()
+    engine = held_engine(db, clock=clock)
+    row = session(engine, minutes=20)
+    state = drive_to_turn(engine, row, 3)
+    open_turn = state.open_turn_id
+    asked_before = state.questions_asked
+    clock.at(60 * 60)  # well past the 20 minutes
+    after = engine.answer(row.id, open_turn, HELD)
+    answers = [e for e in events(engine, row, "answer.received")]
+    assert any(e.get("question_turn_id") == str(open_turn) for e in answers)
+    live = [s for s in after.plan.segments if s.index == after.current_segment]
+    in_closing = bool(live) and live[0].kind == "closing"
+    assert in_closing or after.status is SessionStatus.ended
+    assert after.questions_asked <= asked_before + 1
+
+
 def test_a80_one_submission_is_one_answer_and_keeps_its_id(db):
     """A80 (24 Dec audit): the browser sends one answer with the same id on every try.
     Sent twice (a reconnect), it is one answer, recorded with its id."""

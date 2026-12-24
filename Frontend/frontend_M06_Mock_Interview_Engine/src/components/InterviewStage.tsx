@@ -404,6 +404,21 @@ function TimeRemaining({
   }, [left]);
 
   if (session.status !== "live" && session.status !== "paused") return null;
+  // The owner's call (24 Dec): when the time runs out the student finishes the answer they're on; the panel takes
+  // it and then wraps up (the engine moves to the closing at the next boundary). "0:00 left" beside "Your turn"
+  // read as a timer they had failed, so at zero the room says what happens instead.
+  if (left <= 0 && session.status === "live") {
+    return (
+      <>
+        <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs font-medium text-ink" title="Time's up">
+          Time's up · finish this answer
+        </span>
+        <span aria-live="polite" className="sr-only">
+          Time's up. Finish this answer, and the interview wraps up after it.
+        </span>
+      </>
+    );
+  }
   return (
     <>
       <span
