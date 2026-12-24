@@ -731,9 +731,11 @@ def build(
     history: dict[str, list] | None = None,
     earlier: dict[str, str] | None = None,
     marks: dict[str, tuple[bool, bool]] | None = None,
+    names: dict[str, str] | None = None,
 ) -> SessionReport:
     """`history`: the student's attempts at each question, by library key
-    (`memory.attempts_for`); `marks`: (starred, flagged) by the same key."""
+    (`memory.attempts_for`); `marks`: (starred, flagged) by the same key;
+    `names`: M04's name for a concept, for a question that carries no topic."""
     from .memory import OUTCOME_WORDS, compare, question_key  # noqa: PLC0415
 
     questions: list[QuestionReport] = []
@@ -823,7 +825,7 @@ def build(
                     else [],
                     asked_by=_asked_by(state, p.get("segment_index")),
                     concept_id=item.get("concept_id"),
-                    topic=item.get("label"),
+                    topic=item.get("label") or (names or {}).get(item.get("concept_id") or ""),
                     question_key=question_key(
                         item.get("question_id") or p.get("question_id"),
                         item.get("full_stem") or item.get("stem") or p.get("text", ""),

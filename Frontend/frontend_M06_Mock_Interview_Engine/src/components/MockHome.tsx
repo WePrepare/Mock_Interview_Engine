@@ -51,6 +51,9 @@ function Fig({ name, size }: { name: string; size: number }) {
 
 /** Where "Group discussion" lives: the GD Arena, mounted beside this module. */
 const GD_URL: string = import.meta.env.VITE_GD_URL ?? "/gd";
+/** Whether this site serves it: the shell's /gd page frames VITE_GD_WEB_URL, and has nothing to show without it.
+ *  Offered as a choice on a site that didn't, it led to "offline right now" (24 Dec trial check). */
+const GD_OPEN = import.meta.env.DEV || Boolean(import.meta.env.VITE_GD_URL || import.meta.env.VITE_GD_WEB_URL?.trim());
 
 const MODE_ICON: Record<string, string> = { practice: "sprout", mock: "timer", real_drive: "briefcase", final_boss: "flame" };
 const MODE_TAGLINE: Record<string, string> = {
@@ -381,21 +384,19 @@ export function MockHome() {
 
   let step = 0;
   const num = () => String(++step).padStart(2, "0");
-  const lead = (personas.data ?? [])[0];
-  const second = (personas.data ?? [])[1];
-  const third = (personas.data ?? [])[2];
   const modeLabel = (modes.data ?? []).find((m) => m.id === mode)?.label ?? mode;
   const topicTitle = target ?? (track ? (tracks.data?.tracks.find((t) => t.round_type === track)?.title ?? track) : "A mix of topics");
   // An indicative split; the real plan is built and shown on the next screen.
   const a = Math.max(2, Math.round(minutes * 0.1));
   const b = Math.round(minutes * 0.4);
-  const c = Math.round(minutes * 0.33);
-  const d = Math.max(2, minutes - a - b - c);
+  // The closing keeps its two minutes out of the third part, so the parts always add up to the session.
+  const c = Math.min(Math.round(minutes * 0.33), minutes - a - b - 2);
+  const d = minutes - a - b - c;
   const parts = [
-    { t: "Settle in & introduce yourself", who: lead, m: a },
-    { t: withResume && pickedResume ? "Your projects & trade-offs" : "Core questions", who: second ?? lead, m: b },
-    { t: "Going deeper, with follow-ups", who: third ?? second ?? lead, m: c },
-    { t: "Reflect & wrap up", who: lead, m: d },
+    { t: "Settle in & introduce yourself", m: a },
+    { t: withResume && pickedResume ? "Your projects & trade-offs" : "Core questions", m: b },
+    { t: "Going deeper, with follow-ups", m: c },
+    { t: "Reflect & wrap up", m: d },
   ];
   const meetThree = (personas.data ?? []).slice(0, allPersonas ? undefined : 3);
 
@@ -480,14 +481,14 @@ export function MockHome() {
                   <span className="text-xs leading-[1.6] text-ink-soft">A live AI panel that follows your answers.</span>
                 </span>
               </button>
-              <button type="button" aria-pressed={kind === "gd"} onClick={() => setKind("gd")} className="choice flex flex-1 flex-col gap-3 self-stretch">
+              <button type="button" aria-pressed={kind === "gd"} disabled={!GD_OPEN} onClick={() => setKind("gd")} className="choice flex flex-1 flex-col gap-3 self-stretch disabled:cursor-not-allowed">
                 <span className="flex items-start justify-between">
                   <Fig name="messages-square" size={21} />
                   <Fig name={kind === "gd" ? "circle-check" : "circle"} size={17} />
                 </span>
                 <span className="flex flex-col gap-1.5">
                   <span className="text-base font-semibold text-ink">Group discussion</span>
-                  <span className="text-xs leading-[1.6] text-ink-soft">3–5 AI peers. Three topic tracks.</span>
+                  <span className="text-xs leading-[1.6] text-ink-soft">{GD_OPEN ? "3–5 AI peers. Three topic tracks." : "Not open on this site yet."}</span>
                 </span>
               </button>
             </div>
@@ -781,10 +782,14 @@ export function MockHome() {
             <p className="font-semibold text-ink">Feedback on every contribution</p>
             <p className="leading-[1.8] text-ink-soft">Initiating · Structuring · Listening · Building on others · Concluding</p>
           </div>
-          <button type="button" onClick={openGd} className="flex w-full items-start justify-between bg-transparent p-0 text-left text-xs leading-normal text-brand">
-            Set up a GD instead
-            <Fig name="arrow-right" size={16} />
-          </button>
+          {GD_OPEN ? (
+            <button type="button" onClick={openGd} className="flex w-full items-start justify-between bg-transparent p-0 text-left text-xs leading-normal text-brand">
+              Set up a GD instead
+              <Fig name="arrow-right" size={16} />
+            </button>
+          ) : (
+            <p className="text-xs leading-normal text-ink-soft">Group discussion is not open on this site yet.</p>
+          )}
         </section>
 
         {unfinished && (
@@ -841,12 +846,8 @@ export function MockHome() {
             {parts.map((part, i) => (
               <li key={i} className="flex items-center gap-3">
                 <span className="h-[34px] w-[3px] shrink-0 rounded-sm" style={{ background: PART_COLOURS[i] }} />
-                <span className="flex min-w-0 flex-1 flex-col gap-[5px]">
-                  <span className="text-xs leading-[1.4] text-white">{part.t}</span>
-                  <span className="text-[10px] leading-normal text-[#adc4b8]">
-                    {part.who ? `${part.who.name.split(" ")[0]} · ${part.who.title.toLowerCase()}` : "Your panel"}
-                  </span>
-                </span>
+                {/* No names here: the plan picks who asks, and it is not always these three (24 Dec trial check). */}
+                <span className="min-w-0 flex-1 text-xs leading-[1.4] text-white">{part.t}</span>
                 {/* Words and numbers (24 Dec audit, A07): "2", never "02"; a part that isn't whole minutes says its exact time. */}
                 <span className="flex shrink-0 flex-col items-end gap-0.5 leading-normal">
                   {Number.isInteger(part.m) ? (
@@ -864,7 +865,7 @@ export function MockHome() {
           <p className="flex items-start gap-2 text-[11px] leading-[1.6] text-[#adc4b8]">
             <Fig name="route" size={15} />
             <span>
-              Planned from your topic + {minutes}-minute length. Follow-ups and handovers adapt to what you say. The final plan is confirmed on the next screen.
+              Planned from your topic + {minutes}-minute length. Follow-ups and handovers adapt to what you say. The next screen names who you will meet.
             </span>
           </p>
           </>)}
@@ -930,9 +931,9 @@ export function MockHome() {
         </section>
 
         {(personas.data ?? []).length > 0 && (
-          <section className="flex flex-col gap-[18px] rounded-xl border border-line bg-surface p-[22px]" aria-label="Your interview panel">
+          <section className="flex flex-col gap-[18px] rounded-xl border border-line bg-surface p-[22px]" aria-label="Interviewers you could meet">
             <div className="flex items-start justify-between">
-              <h2 className="whitespace-nowrap text-sm font-semibold text-ink">Three perspectives. One panel.</h2>
+              <h2 className="whitespace-nowrap text-sm font-semibold text-ink">Some of the people you could meet</h2>
               <Fig name="users-round" size={17} />
             </div>
             <ul className={`flex flex-col gap-[18px] ${allPersonas ? "max-h-72 overflow-y-auto pr-1" : ""}`}>

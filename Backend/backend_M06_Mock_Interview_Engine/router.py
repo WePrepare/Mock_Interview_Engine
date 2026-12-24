@@ -1754,6 +1754,31 @@ def _goal_line(
     return _GOAL_LINES[session_id]
 
 
+#: M04's name per concept. The ontology is the same for everyone and changes
+#: only with a release, so a name found once is kept; a miss is asked again.
+_CONCEPT_NAMES: dict[str, str] = {}
+
+
+def _concept_names(upstreams: Upstreams, built: report_module.SessionReport) -> dict[str, str]:
+    """The names the skill graph uses, for questions with no topic of their own
+    (24 Dec trial check: the notes said "nosql vs relational" where the graph
+    said "NoSQL and When to Use It"). M04 away leaves the words of the id."""
+    wanted = {
+        q.concept_id
+        for q in built.questions
+        if q.concept_id and not q.topic and q.concept_id.startswith("concept:")
+    }
+    if (missing := wanted - _CONCEPT_NAMES.keys()) and upstreams.available("M04"):
+        for concept_id in sorted(missing):
+            try:
+                found = upstreams.m04.concept(concept_id)
+            except (UpstreamUnavailable, AttributeError):
+                break
+            if found and found.get("name"):
+                _CONCEPT_NAMES[concept_id] = str(found["name"])
+    return {cid: _CONCEPT_NAMES[cid] for cid in wanted if cid in _CONCEPT_NAMES}
+
+
 @router.get("/interviews/{session_id}/report", response_model=report_module.SessionReport)
 def session_report(
     session_id: uuid.UUID,
@@ -1782,7 +1807,13 @@ def session_report(
                 if found is not None:
                     earlier[q.concept_id] = memory.concept_line(found, (q.topic or "").lower())
         built = report_module.build(
-            state, events, utcnow(), history=history, marks=marks, earlier=earlier
+            state,
+            events,
+            utcnow(),
+            history=history,
+            marks=marks,
+            earlier=earlier,
+            names=_concept_names(upstreams, built),
         )
         built.goal_line = _goal_line(upstreams, state.candidate_id, session_id, built)
     if state.is_final:
