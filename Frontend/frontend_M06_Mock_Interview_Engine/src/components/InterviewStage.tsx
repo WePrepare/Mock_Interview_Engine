@@ -2705,6 +2705,10 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
       ? openTurn?.question_text || openTurn?.text || null
       : null;
   const askerName = openTurn?.speaker_id ? nameOf(openTurn.speaker_id) : null;
+  // The stream can bring the answer's own line before the request that sent it settles; both together
+  // showed the answer twice (24 Dec trial check).
+  const askedIndex = data.transcript.findIndex((t) => t.turn_id === answer.variables?.question_turn_id);
+  const sentIsShown = askedIndex >= 0 && data.transcript.slice(askedIndex + 1).some((t) => t.role === "candidate");
   const conversation = (
           <div className="mt-4 space-y-6">
       {data.transcript.map((turn, index) => {
@@ -2738,7 +2742,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
 
             {/* A77: the answer stays in view from the moment it is sent, marked as sending, until the
                 transcript holds it. The box clearing with nothing in its place read as the answer vanishing. */}
-            {answer.isPending && answer.variables?.text && (
+            {answer.isPending && answer.variables?.text && !sentIsShown && (
               <div className="flex justify-end" aria-live="polite">
                 <div className="max-w-[85%] rounded-2xl rounded-br-md border border-brand-line bg-brand-soft px-4 py-3">
                   <p className="text-2xs font-medium text-brand">You · sending</p>

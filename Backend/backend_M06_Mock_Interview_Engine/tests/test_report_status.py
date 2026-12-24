@@ -10,6 +10,7 @@ answer type, through the engine, so what is judged, stored and shown agree.
 from __future__ import annotations
 
 import uuid
+from types import SimpleNamespace
 
 import pytest
 
@@ -255,3 +256,54 @@ def test_m13s_judgement_decides_the_checklist_when_it_has_scored():
     assert report._checklist_missed([], ["kp1", "kp2"], {"kp1"}) == ["kp2"]
     # Nothing judged the content: unknown, not a guess either way.
     assert report._checklist_missed([], ["kp1", "kp2"], None) is None
+
+
+def test_a_question_without_a_topic_is_named_as_the_skill_graph_names_it():
+    """24 Dec trial check: "nosql vs relational" in the notes, "NoSQL and When
+    to Use It" on the skill graph."""
+    from backend_M06_Mock_Interview_Engine import router
+
+    def built():
+        return SimpleNamespace(
+            questions=[
+                SimpleNamespace(concept_id="concept:hashing", topic=None),
+                SimpleNamespace(concept_id="concept:not_in_the_ontology", topic=None),
+                SimpleNamespace(concept_id="claim:0ac8", topic=None),
+                SimpleNamespace(concept_id="concept:arrays", topic="Array basics"),
+            ]
+        )
+
+    router._CONCEPT_NAMES.clear()
+    upstreams = adapters.fixture_upstreams()
+    assert router._concept_names(upstreams, built()) == {"concept:hashing": "Hashing"}
+
+    # Kept once found, and never an error, when M04 is away.
+    away = SimpleNamespace(available=lambda module: False)
+    assert router._concept_names(away, built()) == {"concept:hashing": "Hashing"}
+    router._CONCEPT_NAMES.clear()
+    assert router._concept_names(away, built()) == {}
+
+
+def test_the_notes_use_the_name_given_for_a_concept(db):
+    engine = Engine(
+        db=db,
+        upstreams=adapters.fixture_upstreams(m05=BankQuestions(), m01=NoClaims()),
+        llm=StubLLM([RIGHT]),
+        thetas=ThetaCache(),
+    )
+    row, _ = store.create_session(
+        db, candidate_id=uuid.uuid4(), kind="mock", mode="mock", minutes=15
+    )
+    engine.start(row.id)
+    engine.answer(row.id, engine.state(row.id).open_turn_id, "Linear.")
+    engine.end(row.id, "ended_by_student")
+    events = store.events_for(db, row.id)
+    for event in events:
+        if event.kind == "question.asked" and event.payload.get("item"):
+            event.payload["item"]["label"] = ""
+    plain = report.build(engine.state(row.id), events, engine.clock()).questions[0]
+    assert plain.concept_id and not plain.topic
+    named = report.build(
+        engine.state(row.id), events, engine.clock(), names={plain.concept_id: "A Proper Name"}
+    )
+    assert named.questions[0].topic == "A Proper Name"
