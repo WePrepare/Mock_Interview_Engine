@@ -673,7 +673,7 @@ function StatusStrip({
             Wrapping up a little early
           </span>
         )}
-      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+      <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
         <VoiceToggle voice={voice} name={session.interviewer?.name ?? "the interviewer"} />
         {/* A79 (24 Dec audit): the clock doesn't tick while the panel works on an answer; the server stops it too. */}
         <TimeRemaining session={session} running={connected && !waiting} />
