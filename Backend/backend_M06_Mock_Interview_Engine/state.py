@@ -184,9 +184,10 @@ class SessionState(BaseModel):
 
     accrued_live_s: float = 0.0
     live_since: datetime | None = None
-    #: A79 (24 Dec audit): when the panel started working on the student's answer. The clock stops at the answer
-    #: and starts again when the turn is handed back (the next question, a retry offer, a failed step): our
-    #: thinking is never charged to the student. A student measured about 45 s of a 15-minute session going this way.
+    #: A79 (24 Dec audit): when the panel started working on the student's answer. The clock
+    #: stops at the answer and starts again when the turn is handed back (the next question, a
+    #: retry offer, a failed step): our thinking is never charged to the student. A student
+    #: measured about 45 s of a 15-minute session going this way.
     thinking_since: datetime | None = None
     created_at: datetime | None = None
     started_at: datetime | None = None
@@ -278,8 +279,9 @@ def _stop_clock(s: SessionState, at: datetime) -> None:
 
 
 def _hand_back(s: SessionState, at: datetime) -> None:
-    """A79: the panel has answered, so the student's clock runs again. Only after an answer stopped it, only
-    while live and present; a pause or a lost connection restarts it in their own handlers."""
+    """A79: the panel has answered, so the student's clock runs again. Only after an answer
+    stopped it, only while live and present; a pause or a lost connection restarts it in their
+    own handlers."""
     if s.thinking_since is None:
         return
     since = s.thinking_since

@@ -203,7 +203,8 @@ def test_no_ability_estimate_can_live_in_session_state():
 
 
 def test_the_clock_waits_while_the_panel_thinks():
-    # Asked at 6 s, answered at 40 s, next question at 85 s: the 45 s the panel took is not the student's.
+    # Asked at 6 s, answered at 40 s, next question at 85 s: the 45 s the panel took is not
+    # the student's.
     state = fold(
         _log(
             CREATED,

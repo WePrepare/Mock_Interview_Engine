@@ -157,8 +157,8 @@ class Lines:
 LINES: dict[Register, Lines] = {
     "friendly": Lines(
         greeting="Hi — thanks for making the time. We'll keep this conversational.",
-        # Never "easy" (24 Dec audit, A30): the opener may be a real technical question, and "easy" makes a
-        # stumble feel worse. Honest whatever comes next.
+        # Never "easy" (24 Dec audit, A30): the opener may be a real technical question, and
+        # "easy" makes a stumble feel worse. Honest whatever comes next.
         first_question_lead="Let's start with one to get us talking.",
         next_question_lead="Okay, here's the next one.",
         graceful_exit="That's fair — it's a detail people usually look up. Let's move on.",
