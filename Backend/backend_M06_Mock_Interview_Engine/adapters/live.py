@@ -226,7 +226,10 @@ class LiveQuestions:
         An item can also be written for one student alone. The remembered question is asked
         for nobody in particular, so such an item never counts for somebody else, and when
         the shared bank has nothing the student's own is still asked for, every time.
+
+        `preview`: nothing is asked of anybody here, so M05 must not count it as a use.
         """
+        request = {**request, "preview": True}
         key = (
             request.get("round_type"),
             request.get("time_remaining_s"),

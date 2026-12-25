@@ -724,24 +724,34 @@ class Engine:
         if state.status is SessionStatus.planned:
             if needs_student_key(row.candidate_id):
                 raise StudentKeyMissing(str(row.candidate_id))
-            prefix = self._bootstrap(row, state)
+            prefix, retests = self._bootstrap(row, state)
             store.record(
-                self.db, row, "session.started", step="start", payload={"profile_prefix": prefix}
+                self.db,
+                row,
+                "session.started",
+                step="start",
+                payload={"profile_prefix": prefix, "retest_concepts": retests},
             )
         return self.continue_session(session_id)
 
-    def _bootstrap(self, row: InterviewSession, state: SessionState) -> str:
-        """Spec §6.1 steps 3–4, for what exists by day 2. Each part optional."""
+    def _bootstrap(self, row: InterviewSession, state: SessionState) -> tuple[str, list[str]]:
+        """Spec §6.1 steps 3–4, for what exists by day 2. Each part optional.
+
+        Returns M04's summary text, and the concepts M04 is waiting to see answered again."""
         if state.kind == SessionKind.drill.value or row.source_module == "M09":
-            return ""
+            return "", []
         already_planned = state.plan is not None
         up = self.upstreams
         prefix = ""
+        retests: list[str] = []
         consent: uuid.UUID | None = None
         if up.available("M04"):
             try:
-                prefix = str(
-                    up.m04.profile_summary(row.candidate_id, row.id).get("summary_text", "")
+                summary = up.m04.profile_summary(row.candidate_id, row.id)
+                prefix = str(summary.get("summary_text", ""))
+                waiting = (summary.get("payload") or {}).get("retests") or []
+                retests = list(
+                    dict.fromkeys(str(r["concept_id"]) for r in waiting if r.get("concept_id"))
                 )
                 consent = up.m04.consent(row.candidate_id, "practice")
             except UpstreamUnavailable as exc:
@@ -765,7 +775,7 @@ class Engine:
             planned = self.state(row.id).plan
             concepts = [c for s in (planned.segments if planned else []) for c in s.concept_ids]
             self._seed_for(row, concepts)
-        return prefix
+        return prefix, retests
 
     # ── the plan (FR-6.1, FR-6.2, spec §6.1 steps 5–6) ───────────────────
 
@@ -2540,15 +2550,18 @@ class Engine:
         return {"question_id": str(asked.question_id), "forwarded": forwarded}
 
     def switch_modality(self, session_id: uuid.UUID, to: str) -> SessionState:
-        """FR-6.11: the contract is fixed now; Phase 1 has one modality. A
-        switch to it is a no-op, and a switch to anything else says which
-        module it is waiting on, rather than pretending."""
+        """FR-6.11: a question is answered the way it was asked. A switch to
+        words is a no-op, and a switch to anything else says where that is
+        done, rather than pretending."""
         self.row(session_id)
         state = self.state(session_id)
         if to not in {m.value for m in PHASE1_MODALITIES}:
-            waiting = {"coding": "the code editor (M07)", "design": "the design canvas (M08)"}
+            where = {
+                "coding": "To write and run code, open Live coding.",
+                "design": "A system design question opens its own canvas when it is asked.",
+            }
             raise InvalidTransition(
-                f"Only typed answers for now — {waiting.get(to, to)} isn't built yet."
+                f"This question is answered in words. {where.get(to, '')}".strip()
             )
         return state
 
@@ -3247,6 +3260,12 @@ class Engine:
         # offered again for months — as hard as one asked in this interview,
         # because freshness bends when the bank runs thin (2026-10-08).
         declined = {str(i) for i in store.skipped_item_ids(self.db, row.candidate_id, now=now)}
+        # 2026-12-25: a topic M04 is waiting to see answered again (a disputed mark, a level
+        # that was only inferred) counts as owed until this interview asks about it. A pull,
+        # not an order: M05 still keeps to the round's own type and the student's level, and
+        # `only_concepts` still wins where the student chose the topics.
+        covered = {t.concept_id for t in state.transcript if t.role == "interviewer"}
+        owed = [c for c in state.retest_concepts if c not in covered]
         request = {
             "candidate_id": str(row.candidate_id),
             "session_id": str(row.id),
@@ -3255,7 +3274,7 @@ class Engine:
             # item concept ids whatever its name says (M06_REVIEW 1.2), and
             # `required_requirement_ids` is how a plan's promise to cover a
             # requirement becomes the question that covers it.
-            "coverage_debt": {c: 1.0 for c in (segment.concept_ids if segment else [])},
+            "coverage_debt": {c: 1.0 for c in [*(segment.concept_ids if segment else []), *owed]},
             # 2026-10-23: a focus is every question, not a preference — the
             # debt's pull lost to M05's variety penalties after one question.
             "only_concepts": (
@@ -3281,6 +3300,9 @@ class Engine:
             "round_progress": (
                 0.0 if later else min(state.questions_asked / question_budget(state), 1.0)
             ),
+            # One harder question an interview (M05 §2.2). Never sent until 2026-12-25, so
+            # every question in the stretch window was a stretch.
+            "stretch_used": state.stretch_asked,
             "modality_allowed": ["verbal"],
             # 2026-10-07: twelve approved items, eleven of them DSA, made
             # every interview the same handful. A drafted item is asked when
@@ -3374,13 +3396,14 @@ class Engine:
         segment: PlannedSegment,
     ) -> list[str]:
         """The questions M05 would ask next for `segment` — its choice and its
-        two alternatives, as the real selection would see them now. M05's
-        selection writes nothing (§6.10), so asking ahead changes nothing."""
+        two alternatives, as the real selection would see them now. `preview`
+        tells M05 nothing was asked, so it is left out of the question's usage."""
         up = self.upstreams
         if not up.available("M05"):
             return []
         try:
-            chosen = up.m05.select(self._bank_request(row, state, now, segment))
+            request = self._bank_request(row, state, now, segment)
+            chosen = up.m05.select({**request, "preview": True})
             if chosen is None:
                 return []
             ids = [chosen["question_id"], *(chosen.get("alternatives") or [])][:3]

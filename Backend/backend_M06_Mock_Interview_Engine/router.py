@@ -1734,7 +1734,9 @@ def transcript(session_id: uuid.UUID, db: Session = Depends(get_session)) -> lis
 
 #: The goal line per finished session (2026-11-22): the notes page polls
 #: while write-ups are pending, and M22's Goal Context is not free to compute.
+#: The oldest go first past `_GOAL_LINES_KEPT`; a line lost is worked out again.
 _GOAL_LINES: dict[uuid.UUID, str | None] = {}
+_GOAL_LINES_KEPT = 2000
 
 
 def _goal_line(
@@ -1747,10 +1749,15 @@ def _goal_line(
         try:
             context = upstreams.m22.context(candidate_id) if upstreams.m22 is not None else None
         except Exception:  # noqa: BLE001 - M22 away is no line, never an error
-            context = None
+            # Not kept: until 2026-12-25 a goal service that was away for one second cost
+            # this interview its line until the next restart.
+            return None
         asked = [(q.concept_id or "", q.topic or "") for q in built.questions if q.concept_id]
-        _GOAL_LINES[session_id] = report_module.goal_line(context, asked, utcnow().date())
-    return _GOAL_LINES[session_id]
+        while len(_GOAL_LINES) >= _GOAL_LINES_KEPT:
+            _GOAL_LINES.pop(next(iter(_GOAL_LINES)), None)
+        line = _GOAL_LINES[session_id] = report_module.goal_line(context, asked, utcnow().date())
+        return line
+    return _GOAL_LINES.get(session_id)
 
 
 #: M04's name per concept. The ontology is the same for everyone and changes

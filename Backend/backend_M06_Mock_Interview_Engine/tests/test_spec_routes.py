@@ -105,13 +105,13 @@ def test_only_a_bank_question_can_be_flagged(db):
 # ── switch-modality ──────────────────────────────────────────────────────
 
 
-def test_switching_to_text_is_a_no_op_and_anything_else_names_its_module(db):
+def test_switching_to_text_is_a_no_op_and_anything_else_says_where_it_is_done(db):
     engine, row = opened(db)
     before = engine.state(row.id)
     assert engine.switch_modality(row.id, "verbal").last_seq == before.last_seq
-    with pytest.raises(InvalidTransition, match="M07"):
+    with pytest.raises(InvalidTransition, match="open Live coding"):
         engine.switch_modality(row.id, "coding")
-    with pytest.raises(InvalidTransition, match="M08"):
+    with pytest.raises(InvalidTransition, match="opens its own canvas"):
         engine.switch_modality(row.id, "design")
 
 
@@ -125,7 +125,7 @@ def test_the_three_over_http(client, as_student):
     switched = client.post(
         f"/v1/interviews/{sid}/switch-modality", json={"to": "coding"}, headers=as_student
     )
-    assert switched.status_code == 409 and "M07" in switched.json()["detail"]
+    assert switched.status_code == 409 and "Live coding" in switched.json()["detail"]
 
     flagged = client.post(
         f"/v1/interviews/{sid}/flag",

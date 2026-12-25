@@ -219,7 +219,7 @@ def test_a_connection_that_keeps_dropping_is_offered_a_way_out(db):
         if count <= presence.SUGGEST_AFTER:
             assert presence.suggestion(state) is None
     assert "dropped 3 times" in presence.suggestion(state)
-    assert "pause once" in presence.suggestion(state)
+    assert "pause for up to five minutes" in presence.suggestion(state)
 
     paused = state.model_copy(deep=True)
     paused.flags.pause_used = True
