@@ -28,7 +28,7 @@ from sqlalchemy import delete, or_
 from sqlmodel import Session, SQLModel, select
 
 from . import qbank
-from .models import InterviewSession, QBankAnswer
+from .models import InterviewSession, QBankAnswer, TurnRecord
 from .qbank.answers import brief_hash
 from .qbank.book import prepare
 
@@ -53,6 +53,14 @@ def _written_for(db: Session, candidate_id: uuid.UUID) -> tuple[set[str], set[st
         for n in range(1, len(question.follow_ups) + 1):
             hashes.add(brief_hash(replace(question, follow_ups=question.follow_ups[:n])))
     return keys, hashes
+
+
+def had_a_design_round(db: Session, candidate_id: uuid.UUID) -> bool:
+    """Whether a room was ever opened for this student on the design canvas (M08)."""
+    found = select(TurnRecord.id).where(
+        TurnRecord.candidate_id == candidate_id, TurnRecord.question_source == "m08_problem"
+    )
+    return db.exec(found.limit(1)).first() is not None
 
 
 def erase(db: Session, candidate_id: uuid.UUID) -> dict[str, int]:

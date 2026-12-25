@@ -183,3 +183,64 @@ class TestDesignSoFar:
         res = client.get(f"/v1/interviews/{row.id}/design", headers=student(candidate))
         assert res.status_code == 503
         assert "canvas" in res.json()["detail"]
+
+
+class TestErasingTheRooms:
+    """The canvas has no sign-in, so a student's rooms there are M06's to delete (2026-12-25)."""
+
+    def drawn(self, engine_db):
+        db, _ = engine_db
+        engine, row, ups, candidate = start(db)
+        adapters.set_upstreams(ups)
+        answer_until(engine, row, lambda t: t.modality.value == "design")
+        db.commit()
+        return ups, candidate
+
+    def test_delete_everything_reaches_the_canvas(self, client, engine_db):
+        ups, candidate = self.drawn(engine_db)
+        res = client.delete(f"/v1/interviews/candidate/{candidate}", headers=student(candidate))
+        assert res.status_code == 200
+        assert ups.m08.erased == [str(candidate)]
+        assert res.json()["deleted"]["design_rooms"] == 1
+
+    def test_a_canvas_that_is_away_means_try_again_not_half_deleted(self, client, engine_db):
+        ups, candidate = self.drawn(engine_db)
+        works = ups.m08.erase_candidate
+
+        def boom(candidate_id):
+            raise UpstreamUnavailable("M08", "timeout")
+
+        ups.m08.erase_candidate = boom
+        url = f"/v1/interviews/candidate/{candidate}"
+        assert client.delete(url, headers=student(candidate)).status_code == 503
+        ups.m08.erase_candidate = works
+        again = client.delete(url, headers=student(candidate))
+        assert again.status_code == 200
+        assert again.json()["deleted"]["m06_session"] == 1, "the first try deleted the interview"
+
+    def test_a_student_with_no_design_round_does_not_need_the_canvas(self, client, engine_db):
+        db, _ = engine_db
+        engine, row, ups, candidate = start(db)
+        adapters.set_upstreams(ups)
+        db.commit()
+        res = client.delete(f"/v1/interviews/candidate/{candidate}", headers=student(candidate))
+        assert res.status_code == 200
+        assert ups.m08.erased == []
+
+
+def test_no_design_round_is_planned_without_the_canvas_key(monkeypatch):
+    """The canvas was healthy and refused every room, so the round was planned and then dropped."""
+
+    class Healthy:
+        def get(self, module):
+            return None
+
+        def is_available(self, module):
+            return True
+
+    monkeypatch.setattr(adapters, "deps", lambda: Healthy())
+    monkeypatch.delenv("M08_INTERVIEWER_TOKEN", raising=False)
+    assert adapters.live_upstreams().available("M08") is False
+    assert adapters.live_upstreams().available("M05") is True
+    monkeypatch.setenv("M08_INTERVIEWER_TOKEN", "a-key")
+    assert adapters.live_upstreams().available("M08") is True

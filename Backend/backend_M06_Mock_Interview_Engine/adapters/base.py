@@ -60,6 +60,10 @@ class SystemDesign(Protocol):
         """`GET /api/agent/sessions/{id}/handoff`: the design as text, the write-up, how it
         grew and, with `score`, M08's evaluation."""
 
+    def erase_candidate(self, candidate_id: str) -> int:
+        """`DELETE /api/agent/candidates/{id}`: every room opened for this student, gone.
+        Returns how many. M08 has no sign-in of its own, so only M06 can ask."""
+
 
 class CoveragePlanner(Protocol):
     """M02 — JD Parser & Coverage Planner."""

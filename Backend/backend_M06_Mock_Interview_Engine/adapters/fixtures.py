@@ -662,6 +662,11 @@ class FixtureSystemDesign:
         self.design_text = "No components yet."
         self.opened: list[tuple[str, str]] = []
         self.handoffs: list[tuple[str, bool]] = []
+        self.erased: list[str] = []
+
+    def erase_candidate(self, candidate_id: str) -> int:
+        self.erased.append(candidate_id)
+        return sum(1 for _, who in self.opened if who == candidate_id)
 
     def pick_item(
         self, *, seed: str, exclude: list[str], level: int | None = None
