@@ -38,6 +38,11 @@ def test_the_body_is_m17s_turn_in():
     assert body["source_module"] == "M06"
     assert body["modality"] == "spoken" and body["recogniser"] == "m11"
     assert body["question"] == "Why?" and body["duration_ms"] == 4200
+    # How clearly it was heard goes along; a typed answer and an unsaid figure have none.
+    assert "asr_confidence" not in body
+    heard = {"turn_id": "t1", "candidate_id": "c1", "text": "x", "asr_confidence": 0.91}
+    assert m17_emit.payload(spoken=True, **heard)["asr_confidence"] == 0.91
+    assert "asr_confidence" not in m17_emit.payload(spoken=False, **heard)
     typed = m17_emit.payload(turn_id="t2", candidate_id="c1", text="x", spoken=False)
     assert typed["modality"] == "typed" and typed["recogniser"] is None
 

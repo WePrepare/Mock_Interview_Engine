@@ -1427,6 +1427,7 @@ class Engine:
             duration_ms=round(asr["duration_s"] * 1000) if asr and asr.get("duration_s") else None,
             silence_ms=(asr or {}).get("silence_ms"),
             words=(asr or {}).get("words"),
+            asr_confidence=(asr or {}).get("mean_confidence"),
             question=asked.text,
         )
         try:
