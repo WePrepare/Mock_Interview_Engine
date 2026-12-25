@@ -37,7 +37,7 @@ import urllib.request
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from ai_core import student_keys
@@ -193,13 +193,25 @@ def route_for(spec: JobSpec) -> Route:
     installed ai_core lacks is one unusable job, with the reason; the notes
     then come from their generation-tier fallback."""
     try:
-        return resolve(spec.tier, job_env=spec.env)  # type: ignore[arg-type]
+        route = resolve(spec.tier, job_env=spec.env)  # type: ignore[arg-type]
     except KeyError:
         return Route(
             tier=spec.tier,
             model="",
             unusable=f"the installed ai_core has no {spec.tier!r} tier; upgrade it",
         )
+    provider = route.provider.name if route.provider else ""
+    if (
+        route
+        and student_keys.required()
+        and student_keys.acting()
+        and provider not in student_keys.STUDENT_PROVIDERS
+    ):
+        # The writing tier is on another provider, where only the platform has a key. With
+        # students' own keys required it is not used for their work: the notes and the
+        # question bank go to their generation-tier job, on the student's key.
+        return replace(route, keys=[], unusable=f"students bring no {provider} key")
+    return route
 
 
 def json_object(content: str) -> Any:
