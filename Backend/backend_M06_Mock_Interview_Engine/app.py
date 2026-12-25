@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 
+from ai_core import capacity
 from ai_core.db import create_all, engine
 from ai_core.modules_meta import ModuleStatus, module_status
 from ai_core.schema_repair import ensure_schema
@@ -56,6 +57,8 @@ async def lifespan(_app: FastAPI):
     # a caller; X-Role and X-Candidate-Id no longer do (FINDINGS B2). A deployment sets
     # AI_REQUIRE_SIGNED_IDENTITY=1 so a missing secret stops the boot, here, loudly.
     install_from_env()
+    # An answer waits seconds for the model, in a thread. The usual 40 are 40 students.
+    capacity.install()
     load_keys()
     # §6.7: a persona file missing a parameter, or carrying a line the guard
     # refuses, fails the BOOT — here, loudly — rather than a session later.

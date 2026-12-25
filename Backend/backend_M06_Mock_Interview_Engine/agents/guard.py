@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from ..clarify import _STOP, _TOKEN, _same_stem
 from ..llm import JOB_GUARD, LLM, LLMResult
@@ -204,28 +205,47 @@ def names_a_point(text: str, points: list[str], allowed: list[str]) -> str | Non
     two of them together as the point does ("load factor", "relative order"),
     or three at least that are half the point. A scenario ("what decides
     which bucket a key goes to?") shares a word or two, apart."""
-    said = [w for source in allowed for w in _terms(source)]
     line = _terms(text)
     together = list(zip(line, line[1:], strict=False))
-
-    def new(word: str) -> bool:
-        return not any(_same_stem(word, other) for other in said)
-
-    for point in points:
-        words = _terms(point, rubric=True)
-        for a, b in zip(words, words[1:], strict=False):
-            if new(a) and new(b) and any(
-                _same_stem(a, x) and _same_stem(b, y) for x, y in together
-            ):
+    for pairs, terms in _unsaid(tuple(points), tuple(allowed)):
+        for a, b in pairs:
+            if any(_same_stem(a, x) and _same_stem(b, y) for x, y in together):
                 return f"{a} {b}"
-        terms: list[str] = []
-        for word in words:
-            if new(word) and not any(_same_stem(word, t) for t in terms):
-                terms.append(word)
         hit = [t for t in terms if any(_same_stem(t, w) for w in line)]
         if len(hit) >= max(3, -(-len(terms) // 2)):
             return " ".join(hit)
     return None
+
+
+@lru_cache(maxsize=512)
+def _unsaid(
+    points: tuple[str, ...], allowed: tuple[str, ...]
+) -> tuple[tuple[tuple[tuple[str, str], ...], tuple[str, ...]], ...]:
+    """Per key point: the word pairs, and the words, that nobody has said yet.
+
+    A line is checked again at every word it streams, always against the same
+    points and the same things said. Working this out each time was a fifth of
+    the whole service's processor time (25 Dec 2026 load test)."""
+    said = {w for source in allowed for w in _terms(source)}
+    known: dict[str, bool] = {}
+
+    def new(word: str) -> bool:
+        if word not in known:
+            known[word] = not any(_same_stem(word, other) for other in said)
+        return known[word]
+
+    out = []
+    for point in points:
+        words = _terms(point, rubric=True)
+        pairs = tuple(
+            (a, b) for a, b in zip(words, words[1:], strict=False) if new(a) and new(b)
+        )
+        terms: list[str] = []
+        for word in words:
+            if new(word) and not any(_same_stem(word, t) for t in terms):
+                terms.append(word)
+        out.append((pairs, tuple(terms)))
+    return tuple(out)
 
 
 def _terms(text: str, *, rubric: bool = False) -> list[str]:

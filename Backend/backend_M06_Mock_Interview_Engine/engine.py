@@ -1071,10 +1071,13 @@ class Engine:
         candidates = candidates or self._rubric_round_types()
         if not self.upstreams.available("M05"):
             return candidates
+        # The live client remembers the answer for a while; a test's stand-in need not.
+        m05 = self.upstreams.m05
+        serves = getattr(m05, "serves", None) or (lambda ask: m05.select(ask) is not None)
         served: list[str] = []
         for round_type in candidates:
             try:
-                chosen = self.upstreams.m05.select(
+                can = serves(
                     {
                         "candidate_id": str(row.candidate_id),
                         "session_id": str(row.id),
@@ -1092,7 +1095,7 @@ class Engine:
             except UpstreamUnavailable as exc:
                 log.info("M06: M05 availability probe failed for %s: %s", row.id, exc)
                 return candidates
-            if chosen is not None:
+            if can:
                 served.append(round_type)
         return tuple(served)
 

@@ -69,11 +69,18 @@ JOB_QBANK = "qbank_answers"
 JOB_QBANK_FALLBACK = "qbank_answers_fallback"
 
 #: Model calls run here, so a call can be given up on (`_fetch_within`).
-_CALLS = ThreadPoolExecutor(max_workers=8, thread_name_prefix="m06-llm")
+#: A thread here only waits for the model, so the number is how many students can be waiting at
+#: once, not work for the processor. Eight was three or four of them (25 Dec 2026).
+_CALLS = ThreadPoolExecutor(
+    max_workers=int(os.getenv("M06_MODEL_CALLS", "128")), thread_name_prefix="m06-llm"
+)
 #: Background jobs' calls run here instead: a write-up holds its thread for
 #: 10–25 s, and eight sessions ending together must not take every thread a
 #: live turn's strategist and guard are waiting on.
-_BACKGROUND_CALLS = ThreadPoolExecutor(max_workers=2, thread_name_prefix="m06-llm-bg")
+#: Few on purpose: the notes' first model has one shared key behind it.
+_BACKGROUND_CALLS = ThreadPoolExecutor(
+    max_workers=int(os.getenv("M06_BACKGROUND_CALLS", "8")), thread_name_prefix="m06-llm-bg"
+)
 
 
 @dataclass(frozen=True)
