@@ -1290,7 +1290,8 @@ def build(deps: Deps):
             or inp.state.closing_asked >= MAX_CLOSING_QUESTIONS
             or inp.state.time_remaining_s(inp.now) <= 0
         ):
-            text = f"{reply} {goodbye(lines, inp.state.time_remaining_s(inp.now))}"
+            time_left = inp.state.time_remaining_s(inp.now)
+            text = f"{reply} {goodbye(lines, time_left, inp.state.tally)}"
             _emit(text)
             out |= {"finish": "plan_complete", "utterance": Utterance(text, "template")}
             return out
@@ -1323,8 +1324,8 @@ def build(deps: Deps):
         parts: list[tuple[str, str]] = []
         # "That's time" only when it is: a plan that finished early, or a student with nothing to
         # ask, left minutes on the clock (row 16).
-        time_left = inp.state.time_remaining_s(inp.now)
-        bye = closing.session_close if reason == "time" else goodbye(closing, time_left)
+        time_left = 0.0 if reason == "time" else inp.state.time_remaining_s(inp.now)
+        bye = goodbye(closing, time_left, inp.state.tally)
         if outcome is not None:
             if outcome.move.graceful or outcome.ceiling is not None:
                 exit_line = Interviewer.exit_then(

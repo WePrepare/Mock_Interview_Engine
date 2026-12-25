@@ -141,6 +141,61 @@ describe("the opening", () => {
   });
 });
 
+// 26 Dec: a tester pasted a chatbot's replies and nothing was said.
+describe("the panel's concern", () => {
+  const concern = {
+    title: "An honest concern from the panel",
+    text: "One answer looks like an AI tool may have written it. If you wrote it yourself, that's fine.",
+    assurance: "It changed nothing about how your answers were marked.",
+    answers: [{ question: "Why does a deep tree overfit?", seen: ["It was pasted in, not typed."] }],
+  };
+
+  it("is one card that says what was seen, and that no mark moved", async () => {
+    serve([json(report([question("correct")], { concern }))]);
+    show();
+    const card = within(await screen.findByRole("region", { name: concern.title }));
+    expect(card.getByText(/If you wrote it yourself, that's fine/)).toBeTruthy();
+    expect(card.getByText("Why does a deep tree overfit?")).toBeTruthy();
+    expect(card.getByText("It was pasted in, not typed.")).toBeTruthy();
+    expect(card.getByText(concern.assurance)).toBeTruthy();
+  });
+
+  it("is not there when there is none", async () => {
+    serve([json(report([question("correct")], { concern: null }))]);
+    show();
+    await screen.findByRole("article", { name: "A question that was correct" });
+    expect(screen.queryByRole("region", { name: concern.title })).toBeNull();
+  });
+});
+
+describe("the saved answer", () => {
+  const saved = { one_strong_answer: "It hashes the key to a bucket.", strong_answer_reviewed: true };
+  const folded = (status: string) => card(status).querySelector("details[open]") === null;
+
+  it("is folded under an answer the notes put right, and open under one never given", async () => {
+    const explained = { ...FOUR.questions[2], ...saved };
+    serve([json(report([explained, question("unanswered", saved)]))]);
+    show();
+    await screen.findByRole("article", { name: "A question that was incorrect" });
+    expect(folded("incorrect")).toBe(true);
+    expect(folded("unanswered")).toBe(false);
+  });
+
+  it("opens under a wrong answer that nothing else puts right", async () => {
+    serve([json(report([question("incorrect", saved)]))]);
+    show();
+    await screen.findByRole("article", { name: "A question that was incorrect" });
+    expect(folded("incorrect")).toBe(false);
+  });
+
+  it("is folded under a skipped question, so seven skips are not seven essays", async () => {
+    serve([json(report([question("unanswered", { ...saved, skipped: "left" })]))]);
+    show();
+    await screen.findByRole("article", { name: "A question that was unanswered" });
+    expect(folded("unanswered")).toBe(true);
+  });
+});
+
 describe("four different answers look different", () => {
   it("gives each its own status, in words and in colour", async () => {
     serve([json(FOUR)]);

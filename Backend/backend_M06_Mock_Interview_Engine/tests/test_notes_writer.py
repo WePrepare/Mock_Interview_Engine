@@ -17,7 +17,12 @@ from sqlmodel import Session, select
 from backend_M06_Mock_Interview_Engine import adapters, notes_writer, report, store
 from backend_M06_Mock_Interview_Engine.engine import Engine, ThetaCache
 from backend_M06_Mock_Interview_Engine.models import LLMCall, QuestionWriteup
-from backend_M06_Mock_Interview_Engine.report import Exchange, QuestionReport
+from backend_M06_Mock_Interview_Engine.report import (
+    Exchange,
+    Finding,
+    KeyPointCheck,
+    QuestionReport,
+)
 
 from .conftest import student
 from .stubs import BankQuestions, NoClaims, StubLLM, answer, verdict
@@ -35,16 +40,16 @@ EXPLAINED = {
     "strengths": [{"point": "You looked at what the loop does", "evidence": "", "fix": ""}],
     "gaps": [
         {
-            "point": "A single pass over n elements is linear, not quadratic.",
-            "evidence": "it is O(n squared)",
-            "fix": "Count the passes: one loop doing constant work per element is O(n).",
+            "point": "You gave no reason for multiplying the two costs.",
+            "evidence": "because the loop looks at every element",
+            "fix": "Say what happens on each pass before you name the total.",
         }
     ],
     "misconception": "A single loop over the array was treated as nested work.",
     "correction": "Each element is visited once with constant work, so the time is O(n).",
     "model_answer": "It is O(n): one pass over n elements, constant work each step.",
     "next_steps": [
-        "Trace one loop over a five-element array and count the operations per element.",
+        "Trace a short array by hand and write down the operations at every index.",
         "practise more",
     ],
 }
@@ -61,6 +66,9 @@ def question(status: str, answer: str = SAID, **extra) -> QuestionReport:
         status_label=status,
         status_detail="detail",
         question_key="qk",
+        went_wrong=[Finding(said="it is O(n squared)", why="One pass of constant work is linear.")]
+        if status == "incorrect"
+        else [],
     )
     for name, value in extra.items():
         setattr(q, name, value)
@@ -87,8 +95,16 @@ def test_a_quote_must_be_the_students_own_words():
 
 def test_a_real_quote_survives_punctuation_and_case():
     raw = {**EXPLAINED, "gaps": [{"point": "x", "evidence": "It is O(N squared)", "fix": "y"}]}
-    writeup, _ = notes_writer.check(raw, question("incorrect"))
+    writeup, _ = notes_writer.check(raw, question("partial"))
     assert writeup.gaps[0].evidence == "It is O(N squared)"
+
+
+def test_a_quote_without_the_uh_or_with_a_marked_cut_is_still_theirs():
+    spoken = "Uh, the efficiency uh, lowers. Like, the jump is huge when we update these."
+    assert notes_writer.quoted("the efficiency lowers", spoken)
+    assert notes_writer.quoted("the efficiency lowers … the jump is huge", spoken)
+    assert not notes_writer.quoted("the jump is huge … the efficiency lowers", spoken)
+    assert not notes_writer.quoted("…", spoken) and not notes_writer.quoted("uh", spoken)
 
 
 def test_a_quote_is_whole_words_of_theirs():
@@ -106,7 +122,8 @@ def test_a_wrong_answer_is_never_praised():
 
 
 def test_a_wrong_answer_comes_with_the_correct_reasoning():
-    writeup, problems = notes_writer.check({**EXPLAINED, "correction": ""}, question("incorrect"))
+    q = question("incorrect", went_wrong=[])
+    writeup, problems = notes_writer.check({**EXPLAINED, "correction": ""}, q)
     assert writeup is None and "correct reasoning" in problems[0]
 
 
@@ -165,7 +182,194 @@ def test_generic_advice_is_dropped_and_lengths_are_capped():
     raw = {**EXPLAINED, "model_answer": "word " * 1000}
     writeup, _ = notes_writer.check(raw, question("incorrect"))
     assert writeup.next_steps == [EXPLAINED["next_steps"][0]]
-    assert len(writeup.model_answer) <= notes_writer.MAX_ANSWER
+    assert len(writeup.model_answer.split()) <= notes_writer.MAX_ANSWER
+
+
+# ── short, and each thing once (26 Dec) ───────────────────────────────────
+
+
+def test_a_long_part_is_cut_at_the_end_of_a_sentence():
+    kept = "Each element is visited once. The work per element is constant."
+    long = f"{kept} {'It also holds for a much longer list of rows in any order ' * 8}."
+    writeup, _ = notes_writer.check({**EXPLAINED, "correction": long}, question("incorrect"))
+    assert writeup.correction == kept
+
+
+def test_the_same_point_is_told_once():
+    """One miss came back as a gap, its fix, the correction and the next step."""
+    again = "Each element is visited once, with constant work, so the total time is linear."
+    raw = {
+        **EXPLAINED,
+        "gaps": [{"point": again, "evidence": "it is O(n squared)", "fix": again}],
+        "next_steps": [f"Remember: {again}"],
+    }
+    writeup, problems = notes_writer.check(raw, question("incorrect"))
+    assert writeup.correction and writeup.gaps == [] and writeup.next_steps == []
+    assert any(p.startswith("said already") for p in problems)
+
+
+def test_a_key_point_the_page_already_marks_is_not_a_gap_too():
+    raw = {
+        **EXPLAINED,
+        "gaps": [
+            {"point": "You did not explain the load factor and resizing.", "fix": "x"},
+            {"point": "You named the loop but not what it costs.", "evidence": "the loop looks at"},
+        ],
+    }
+    raw["gaps"].append({**raw["gaps"][0], "evidence": "every element"})
+    point = KeyPointCheck(statement="Explains the load factor and why resizing", covered=False)
+    writeup, _ = notes_writer.check(raw, question("partial", key_points=[point]))
+    assert [g.point for g in writeup.gaps] == ["You named the loop but not what it costs."]
+
+
+def test_a_write_up_is_short_whatever_the_model_sends():
+    points = [
+        {"point": f"{word} " * 60, "evidence": "", "fix": f"{word}ed " * 80}
+        for word in ("alpha", "bravo", "delta", "gamma", "omega")
+    ]
+    raw = {
+        "headline": "headline " * 60,
+        "strengths": points,
+        "gaps": points,
+        "misconception": "wrong " * 90,
+        "correction": "right " * 200,
+        "model_answer": "answer " * 300,
+        "next_steps": ["practise " * 60, "rehearse " * 60],
+    }
+    writeup, _ = notes_writer.check(raw, question("incorrect"))
+    words = len(writeup.model_dump_json(exclude={"model"}).split())
+    assert len(writeup.strengths) == len(writeup.gaps) == 2 and len(writeup.next_steps) <= 1
+    assert words <= 420, f"{words} words: the notes ran to 616 a question before"
+
+
+# ── no fact of its own (26 Dec) ───────────────────────────────────────────
+
+
+def test_a_fact_that_is_nowhere_in_the_record_is_dropped():
+    raw = {
+        **EXPLAINED,
+        "correction": (
+            "Each element is visited once, so the time is linear. Quicksort takes O(n log n) here. "
+            "Set max_depth to 12 to avoid it. SMOTE would fix it."
+        ),
+    }
+    writeup, problems = notes_writer.check(raw, question("incorrect"))
+    assert writeup.correction == "Each element is visited once, so the time is linear."
+    dropped = " ".join(p for p in problems if p.startswith("not in the record"))
+    assert all(fact in dropped for fact in ("O(n log n)", "max_depth", "SMOTE"))
+
+
+def test_a_fact_in_the_record_is_kept_however_it_is_written():
+    reference = "Limit max_depth, or use 5-fold cross-validation. One pass is linear, with an LSTM."
+    record = notes_writer.brief(question("partial", one_strong_answer=reference))
+    for said in ("Set `max_depth`.", "Use 5 folds.", "That is O(n).", "LSTMs do.", "It is OK."):
+        assert notes_writer.unknown_facts(said, record) == [], said
+    assert notes_writer.unknown_facts("Use 15 folds, in O(n^2).", record) == ["15", "O(n^2)"]
+
+
+SAVED = (
+    "One pass over n elements is linear. Each pass does constant work, so the costs add up. "
+    "A loop inside the loop would make it quadratic."
+)
+
+
+def test_beside_a_saved_answer_the_right_idea_is_copied_never_written():
+    """26 Dec: with the answer in front of it, the model put "an epoch needs far fewer steps" as
+    "fewer gradient computations per epoch", which is false. It names sentences now."""
+    q = question("incorrect", one_strong_answer=SAVED)
+    system, schema = notes_writer.asked_for(q)
+    assert not {"correction", "misconception", "model_answer"} & set(schema["properties"])
+    assert "correction_from" in schema["required"] and "correction_from" in system
+    assert "  2. Each pass does constant work, so the costs add up." in notes_writer.brief(q)
+
+    raw = {
+        **EXPLAINED,
+        "correction": "A single loop is O(1).",
+        "correction_from": [2, 1, 9],
+        "gaps": [
+            {
+                "point": "You gave no reason for multiplying the two costs.",
+                "evidence": "because the loop looks at every element",
+                "fix": "Say it is quadratic.",
+                "fix_from": 3,
+            }
+        ],
+    }
+    writeup, _ = notes_writer.check(raw, q)
+    assert writeup.correction == (
+        "One pass over n elements is linear. Each pass does constant work, so the costs add up."
+    ), "in the answer's own order, and only sentences it has"
+    assert writeup.gaps[0].fix == "A loop inside the loop would make it quadratic."
+    assert writeup.model_answer == ""
+
+    system, schema = notes_writer.asked_for(question("incorrect"))
+    assert {"correction", "model_answer"} <= set(schema["required"]) and "model_answer" in system
+
+
+def test_a_saved_sentence_is_shown_once():
+    raw = {
+        **EXPLAINED,
+        "correction_from": [1],
+        "gaps": [{**EXPLAINED["gaps"][0], "fix_from": 1}],
+    }
+    writeup, _ = notes_writer.check(raw, question("incorrect", one_strong_answer=SAVED))
+    assert writeup.correction.startswith("One pass") and writeup.gaps[0].fix == ""
+
+
+def test_the_wrong_idea_is_the_students_own_sentence():
+    """Described by the model, it was once the RIGHT idea, under "what went wrong"."""
+    raw = {**EXPLAINED, "misconception": "A single loop is linear."}
+    writeup, _ = notes_writer.check(raw, question("incorrect"))
+    assert writeup.misconception == "You said “it is O(n squared)”."
+
+
+def test_the_sentence_that_was_wrong_is_quoted_once():
+    raw = {**EXPLAINED, "gaps": [{"point": "You named a cost.", "evidence": "it is O(n squared)"}]}
+    writeup, _ = notes_writer.check(raw, question("incorrect"))
+    assert "it is O(n squared)" in writeup.misconception and writeup.gaps == []
+
+
+def test_a_gap_with_nothing_behind_it_is_not_shown_beside_a_saved_answer():
+    raw = {**EXPLAINED, "gaps": [{"point": "You did not go further.", "evidence": "", "fix": ""}]}
+    writeup, _ = notes_writer.check(raw, question("partial", one_strong_answer=SAVED))
+    assert writeup.gaps == []
+
+
+def test_nothing_is_called_wrong_that_the_interviewer_did_not():
+    writeup, _ = notes_writer.check(EXPLAINED, question("partial"))
+    assert writeup.misconception == "" and writeup.correction == ""
+
+
+def test_too_vague_is_not_called_wrong():
+    """26 Dec: "controlling the tree complexity might help" was quoted under "what went wrong"
+    in an answer judged vague. What the interviewer noted there was a lack, not an error."""
+    noted = [Finding(said="the loop looks at every element", why="Does not say what it costs.")]
+    raw = {**EXPLAINED, "correction_from": [1]}
+    writeup, _ = notes_writer.check(
+        raw, question("vague", went_wrong=noted, one_strong_answer=SAVED)
+    )
+    assert writeup.misconception == "" and writeup.correction == ""
+
+
+def test_a_correction_nobody_can_check_is_not_shown():
+    raw = {**EXPLAINED, "correction": "Use a Fenwick tree with 32 levels."}
+    writeup, problems = notes_writer.check(raw, question("incorrect"))
+    assert writeup is None, "the notes stay as the interview recorded them"
+    # Beside a saved answer the page opens that instead.
+    raw = {**EXPLAINED, "correction_from": []}
+    writeup, _ = notes_writer.check(raw, question("incorrect", one_strong_answer=SAVED))
+    assert writeup is not None and writeup.correction == writeup.misconception == ""
+
+
+def test_a_clipped_point_is_a_sentence_to_the_student():
+    raw = {
+        **EXPLAINED,
+        "strengths": [{"point": "Correctly looked at what the loop does", "evidence": ""}],
+        "gaps": [{**EXPLAINED["gaps"][0], "point": "Did not say why the two costs multiply"}],
+    }
+    writeup, _ = notes_writer.check(raw, question("partial"))
+    assert writeup.strengths[0].point == "You correctly looked at what the loop does."
+    assert writeup.gaps[0].point == "You did not say why the two costs multiply."
 
 
 def test_malformed_output_is_refused_not_shown():
@@ -179,6 +383,10 @@ def test_only_a_judged_answer_is_sent_to_the_writer():
     no rule for `not_judged`, and asked about one it would judge it itself."""
     for status in ("correct", "partial", "vague", "incorrect", "unanswered", "unsupported"):
         assert notes_writer.wanted(question(status)), status
+    # 26 Dec: with nothing said and a saved answer to show, there is nothing to explain.
+    saved = "One pass over n elements is linear."
+    assert not notes_writer.wanted(question("unanswered", one_strong_answer=saved))
+    assert notes_writer.wanted(question("partial", one_strong_answer=saved))
     for status in ("not_judged", "not_reached", None):
         assert not notes_writer.wanted(question(status)), status
     assert not notes_writer.wanted(question("correct", question_key=None))

@@ -13,7 +13,19 @@ fixed, and every write-up is checked before anyone sees it:
 * nothing is praised in an answer judged wrong or missing, and an answer
   with no words has no "strengths";
 * a wrong answer must come with the correct reasoning;
-* lengths are capped, and generic advice ("practise more") is dropped.
+* lengths are capped, and generic advice ("practise more") is dropped;
+* **short, and each thing once** (26 Dec: the notes ran to 600 words a question, and told a
+  student the same miss under the gaps, the key points, the correction, the model answer and the
+  next steps). The page already lists every key point as reached or not and shows the saved
+  answer, so the writer does not repeat them: a gap is about something the student SAID;
+* **no fact of its own** (26 Dec: some were wrong). Where there is a saved answer, the model does
+  not write the right idea, it points at it: it names sentences of that answer and the code copies
+  them, because a fact put in other words came out false even with the answer in front of it
+  ("fewer steps per epoch" became "fewer gradient computations"). The wrong idea is the student's
+  own sentence, never a description of it. Anywhere else, a sentence with a number, a formula, an
+  acronym or a name in code that is nowhere in the question's own record is dropped, because
+  nothing here can check it. A question nobody answered is not written up at all: its key points
+  and saved answer say what it needed.
 
 A write-up that fails its checks is not shown — the notes fall back to what
 the interview recorded, which is always there. Generation runs once per
@@ -35,70 +47,97 @@ from typing import Any
 from pydantic import BaseModel, Field, ValidationError
 from sqlmodel import Session, select
 
-from .report import QuestionReport, Writeup, WriteupPoint, heard_words
+from .report import QuestionReport, Writeup, WriteupPoint, _gist, heard_words
 
 log = logging.getLogger("uvicorn.error")
 
 #: Part of every stored write-up's key (`brief_hash`), so moving it rewrites
 #: them all. It names the prompt AND the checks a write-up passed: a stored
 #: one is only as good as the rules it was checked under. notes-2: a quote
-#: is shown once, and never under the gaps of an answer not given.
-PROMPT_VERSION = "notes-2"
+#: is shown once, and never under the gaps of an answer not given. notes-3:
+#: short, each thing once, and no fact that is not in the question's record.
+PROMPT_VERSION = "notes-3"
 
-SYSTEM = """You write the feedback a student reads after a mock technical interview, about ONE question.
+SYSTEM = """You write the short note a student reads after a mock technical interview, about ONE question.
 
-The interviewer has already judged the answer. Its verdict is the STATUS, and you must not change, soften or contradict it. Your job is to explain that verdict specifically, from what the student actually said, so they can improve.
+The interviewer has already judged the answer. Its verdict is the STATUS, and you must not change, soften or contradict it. Explain it from what the student actually said. The page shows your note next to the student's answer and the KEY POINTS, each marked reached or not, so never repeat those.
 
-Rules:
-1. Ground everything in the student's own words. Every "evidence" field is an exact quote — copied character for character, 3 to 25 words — from a STUDENT line. Never quote the interviewer, never invent or paraphrase a quote. Leave "evidence" empty when there is nothing to quote.
-2. Write for the status:
-   - correct: what made it strong, specifically ("strengths"). "gaps" only for a key point the list marks as not reached — never an invented weakness. "misconception" and "correction" empty.
-   - partial: what was right ("strengths"), what was missing and what to add ("gaps", each with a "fix").
-   - vague: the terms they used without explaining them ("gaps" quoting those words), and the mechanism they should have explained ("fix").
-   - incorrect: the wrong idea in their own words ("misconception", and a "gap" quoting it), why it is wrong, and the correct reasoning ("correction"). Anything they did get right goes in "strengths".
-   - unanswered: there is no answer to praise or criticise. "strengths" empty. Say what the question needed ("gaps" with "fix") and how to approach it.
-   - unsupported (a line from their resume): what they claimed and what evidence a strong answer gives — the number, the baseline, how it was measured. Never invent facts about their project.
-3. Never praise a wrong or missing answer. Never criticise a point the list marks as reached. No generic advice ("practise more", "be confident", "revise the basics"): every next step names the concept or the exact thing to do.
-4. "model_answer": a correct answer to the question as asked, in 2 to 5 sentences, consistent with the key points (a different correct approach is fine). For a resume line you do not know their project: say what a strong answer would contain instead.
-5. "headline": one sentence, specific to this answer, that matches the status.
-6. Plain, direct English, second person ("you"). No markdown."""
+Facts:
+1. State only technical facts that are in the KEY POINTS, the REFERENCE ANSWER, the interviewer's notes or the student's correct words. Add none of your own: no other method, number, formula, example, tool or name, even one you are sure of. If you cannot say something from those, leave it out.
+2. Call something wrong only if WHAT THE INTERVIEWER NOTED calls it wrong. A correct approach that the reference does not mention is not a mistake and not a gap.
+3. Every "evidence" is an exact quote, copied character for character, 3 to 20 words, from a STUDENT line. Never quote the interviewer.
 
-_POINT = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["point", "evidence", "fix"],
-    "properties": {
-        "point": {"type": "string"},
-        "evidence": {"type": "string"},
-        "fix": {"type": "string"},
-    },
-}
-SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": [
-        "headline",
-        "strengths",
-        "gaps",
-        "misconception",
-        "correction",
-        "model_answer",
-        "next_steps",
-    ],
-    "properties": {
-        "headline": {"type": "string"},
-        "strengths": {"type": "array", "items": _POINT},
-        "gaps": {"type": "array", "items": _POINT},
-        "misconception": {"type": "string"},
-        "correction": {"type": "string"},
-        "model_answer": {"type": "string"},
-        "next_steps": {"type": "array", "items": {"type": "string"}},
-    },
-}
+Say each thing once. A point made in one field must not come back in another in other words.
+- "headline": one sentence of at most 20 words, specific to this answer, that matches the status.
+- "strengths": at most 2, each at most 20 words: what was right and why it matters. Empty when the answer was wrong, vague or missing, unless a separate part of it was right.
+- "gaps": at most 2, each about something the student SAID and quoting it: a term used without explaining it, a reason left out, a claim with nothing behind it. "point" is at most 20 words. A key point marked NOT reached is already on the page, so do not list it. If that is all that is missing, leave "gaps" empty.
+- "next_steps": one thing to do, at most 25 words, that names the concept and says how. Never "practise more", and not a repeat of anything above. Empty if there is nothing new to say.
+
+Never praise a wrong or missing answer. Write whole sentences in plain, direct English, to the student. Start every point with "You": "You named X but did not say why it holds." No markdown, no dashes joining sentences."""
+
+#: Added when the question has a saved answer: its sentences are the only source of the right idea.
+FROM_REFERENCE = """
+
+The REFERENCE ANSWER is numbered by sentence. You do not write the right idea, you point at it:
+- "correction_from": the numbers of the one or two sentences that put right what the interviewer noted as wrong, in order. If a sentence only makes sense after the one before it, give both. Never empty when the status is incorrect; empty when nothing was wrong.
+- "fix_from", in each gap: the number of the one sentence that says what was missing there, or 0 when none does. Never a number already used in "correction_from"."""
+
+#: Added when it has none (a resume line, an opening question).
+NO_REFERENCE = """
+
+There is no reference answer for this question, so write these too:
+- "correction": only when the interviewer noted something wrong: why it is wrong and the right reasoning, at most 50 words. Otherwise empty. Never a gap as well.
+- "fix", in each gap: what to say instead, at most 30 words.
+- "model_answer": what a strong answer would contain, at most 70 words. You do not know the student's project or life: say what to include, never invent facts, numbers or names for them. For an unsupported claim, say what evidence would back it: the number, the baseline, how it was measured."""
+
+_TEXT = {"type": "string"}
+
+
+def _object(**properties: Any) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": list(properties),
+        "properties": properties,
+    }
+
+
+def _several(item: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "array", "items": item}
+
+
+def asked_for(question: QuestionReport) -> tuple[str, dict[str, Any]]:
+    """The instructions and the schema for one question. Beside a saved answer the model writes no
+    technical text of its own: no second answer, and the right idea by sentence number."""
+    strengths = _several(_object(point=_TEXT, evidence=_TEXT))
+    if question.one_strong_answer:
+        number = {"type": "integer"}
+        return SYSTEM + FROM_REFERENCE, _object(
+            headline=_TEXT,
+            strengths=strengths,
+            correction_from=_several(number),
+            gaps=_several(_object(point=_TEXT, evidence=_TEXT, fix_from=number)),
+            next_steps=_several(_TEXT),
+        )
+    return SYSTEM + NO_REFERENCE, _object(
+        headline=_TEXT,
+        strengths=strengths,
+        correction=_TEXT,
+        gaps=_several(_object(point=_TEXT, evidence=_TEXT, fix=_TEXT)),
+        next_steps=_several(_TEXT),
+        model_answer=_TEXT,
+    )
+
 
 #: What a write-up may hold — enough to explain, never a wall of text.
-MAX_STRENGTHS, MAX_GAPS, MAX_STEPS = 4, 5, 3
-MAX_TEXT, MAX_ANSWER = 400, 1500
+MAX_STRENGTHS, MAX_GAPS, MAX_STEPS = 2, 2, 1
+#: Words kept in each part, to the end of a sentence. Above what the prompt asks for, so a sentence
+#: a few words over is kept whole.
+MAX_HEADLINE, MAX_POINT, MAX_FIX, MAX_RIGHT, MAX_ANSWER, MAX_STEP = 26, 26, 38, 75, 90, 32
+#: Words of theirs shown under a point.
+MAX_QUOTE = 25
+#: The share of a line's content words already said, above which it is the same point again.
+SAME = 0.6
 #: Statuses whose answers have nothing to praise.
 _NO_PRAISE = frozenset({"incorrect", "unanswered", "vague", "unsupported", "not_reached"})
 _PRAISE = re.compile(
@@ -122,9 +161,13 @@ _KIND = {
 }
 
 
+#: Sounds, not words: a quote that leaves them out is still what they said.
+_SOUNDS = frozenset({"um", "umm", "uh", "uhh", "uhm", "er", "erm", "ah", "hmm"})
+
+
 def _norm(text: str) -> str:
     text = text.lower().replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
-    return " ".join(re.sub(r"[^\w'\s]", " ", text).split())
+    return " ".join(w for w in re.sub(r"[^\w'\s]", " ", text).split() if w not in _SOUNDS)
 
 
 def said(question: QuestionReport) -> str:
@@ -135,11 +178,19 @@ def said(question: QuestionReport) -> str:
 
 
 def quoted(evidence: str, spoken: str) -> bool:
-    """Whether `evidence` is the student's own words (punctuation and case
-    aside) — the test an invented quote fails. Whole words: "sort" is not a
-    quote of "I used quicksort", nor "ash map" of "hash map"."""
-    needle = _norm(evidence)
-    return bool(needle) and f" {needle} " in f" {_norm(spoken)} "
+    """Whether `evidence` is the student's own words (punctuation, case, an "uh"
+    and a marked cut aside) — the test an invented quote fails. Whole words:
+    "sort" is not a quote of "I used quicksort", nor "ash map" of "hash map"."""
+    heard = f" {_norm(spoken)} "
+    at = 0
+    parts = [_norm(part) for part in re.split(r"\.\.\.|…", evidence)]
+    parts = [part for part in parts if part]
+    for part in parts:
+        found = heard.find(f" {part} ", at)
+        if found < 0:
+            return False
+        at = found + len(part)
+    return bool(parts)
 
 
 def brief(question: QuestionReport) -> str:
@@ -175,8 +226,11 @@ def brief(question: QuestionReport) -> str:
         lines.append("WHAT THE INTERVIEWER NOTED:")
         lines.extend(noted)
     if question.one_strong_answer:
-        reviewed = "reviewed by a person" if question.strong_answer_reviewed else "not yet reviewed"
-        lines.append(f"REFERENCE ANSWER ({reviewed}): {question.one_strong_answer}")
+        lines.append("REFERENCE ANSWER, by sentence:")
+        lines.extend(
+            f"  {n}. {sentence}"
+            for n, sentence in enumerate(_sentences(question.one_strong_answer), start=1)
+        )
     return "\n".join(lines)
 
 
@@ -184,21 +238,120 @@ class _RawPoint(BaseModel):
     point: str = ""
     evidence: str = ""
     fix: str = ""
+    fix_from: int = 0
 
 
 class _Raw(BaseModel):
     headline: str = ""
     strengths: list[_RawPoint] = Field(default_factory=list)
     gaps: list[_RawPoint] = Field(default_factory=list)
-    misconception: str = ""
     correction: str = ""
+    correction_from: list[int] = Field(default_factory=list)
     model_answer: str = ""
     next_steps: list[str] = Field(default_factory=list)
 
 
-def _cap(text: str, limit: int = MAX_TEXT) -> str:
-    text = " ".join(str(text).split())
-    return text if len(text) <= limit else text[: limit - 1].rsplit(" ", 1)[0] + "…"
+_SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z\"'“‘(])")
+
+
+def _sentences(text: str) -> list[str]:
+    return [s for s in _SENTENCE.split(" ".join(str(text).split())) if s]
+
+
+def _cap(text: str, limit: int) -> str:
+    """`text` to at most `limit` words, cut at the end of a sentence: half a sentence can say the
+    opposite of the whole one. Only a first sentence too long by itself is cut inside."""
+    kept: list[str] = []
+    words = 0
+    for sentence in _sentences(text):
+        words += len(sentence.split())
+        if words > limit:
+            break
+        kept.append(sentence)
+    if kept or not str(text).strip():
+        return " ".join(kept)
+    return " ".join(str(text).split()[:limit]).rstrip(",;:") + "…"
+
+
+#: What a fact is recognised by: a number, a formula, a name in code, an acronym. Not a proof that
+#: the rest is right — but a wrong complexity, threshold, parameter or method name is one of these.
+_CHECKABLE = re.compile(
+    r"O\([^)]{1,30}\)"  # O(n log n)
+    r"|\b\w*\d[\w.%]*"  # 0.5, 95%, l2, h264
+    r"|\b[A-Za-z]+_\w+"  # max_depth
+    r"|\b[a-z]+[A-Z]\w*|\b[A-Z][a-z]+[A-Z]\w*"  # randomForest, GridSearchCV
+    r"|\b[A-Z]{2,}s?\b"  # SMOTE, LSTMs
+)
+#: Capitals and forms that are English, not facts.
+_ORDINARY = frozenset({"OK", "AI", "I", "NOT", "AND", "OR", "ID", "IT", "US"})
+
+
+#: A complexity said in words is the same fact as its formula.
+_IN_WORDS = {
+    "constant": "o(1)",
+    "logarithmic": "o(logn)",
+    "linear": "o(n)",
+    "linearithmic": "o(nlogn)",
+    "quadratic": "o(n^2) o(n²) o(n2)",
+    "cubic": "o(n^3) o(n³) o(n3)",
+}
+
+
+def _bare(token: str) -> str:
+    return re.sub(r"[\s.]+$|\s+", "", token).lower()
+
+
+def unknown_facts(sentence: str, record: str) -> list[str]:
+    """The checkable things in `sentence` that are nowhere in the question's own record."""
+    known = _bare(record)
+    known += " ".join(as_o for word, as_o in _IN_WORDS.items() if word in known)
+    out = []
+    for match in _CHECKABLE.finditer(sentence):
+        token = match.group(0)
+        plain = _bare(token)
+        singular = plain[:-1] if plain.endswith("s") else plain
+        if token.rstrip("s") in _ORDINARY or not plain:
+            continue
+        if plain.startswith("o("):
+            if plain not in known:
+                out.append(token)
+        elif not re.search(rf"(?<![a-z0-9]){re.escape(singular)}(?![a-z0-9])", record.lower()):
+            out.append(token)
+    return out
+
+
+_SMALL = frozenset(
+    "you your yours the and but for with that this these those did not didn does was were are "
+    "how why what when which from into than then have has had can could would should say said "
+    "correctly failed missing omitted specify specific clear concrete".split()
+)
+
+
+def _content(text: str) -> frozenset[str]:
+    """Content words, cut to a stem, for telling one point said twice."""
+    return frozenset(w[:5] for w in _gist(text) if w not in _SMALL)
+
+
+def _to_them(point: str) -> str:
+    """A clipped point ("Did not say why") as a sentence to the student."""
+    if re.match(r"(did|didn't|failed|gave|left|said|correctly|\w+ed)\b", point, re.I):
+        point = f"You {point[0].lower()}{point[1:]}"
+    return point if not point or point[-1] in ".!?…" else f"{point}."
+
+
+def _said_already(text: str, before: list[str]) -> bool:
+    words = _content(text)
+    return bool(words) and any(
+        len(words & other) >= SAME * min(len(words), len(other))
+        for other in map(_content, before)
+        if len(other) >= 3
+    )
+
+
+def _quote(evidence: str) -> str:
+    """The student's words, a long quote cut where they are read, not reworded."""
+    words = evidence.split()
+    return " ".join(words[:MAX_QUOTE]) + ("…" if len(words) > MAX_QUOTE else "")
 
 
 def check(raw: Any, question: QuestionReport) -> tuple[Writeup | None, list[str]]:
@@ -212,29 +365,70 @@ def check(raw: Any, question: QuestionReport) -> tuple[Writeup | None, list[str]
         return None, [f"schema: {exc.errors()[0]['msg']}"]
     status = question.status or ""
     spoken = said(question)
-    headline = _cap(parsed.headline, 240)
-    if not headline:
+    record = brief(question)
+
+    def checked(text: str, limit: int) -> str:
+        """`text` without the sentences that state something the record does not hold."""
+        kept = []
+        for sentence in _sentences(text):
+            if strange := unknown_facts(sentence, record):
+                problems.append(f"not in the record: {', '.join(strange)[:80]}")
+            else:
+                kept.append(sentence)
+        return _cap(" ".join(kept), limit)
+
+    if not parsed.headline.strip():
         return None, ["no headline"]
-    if status in _NO_PRAISE and _PRAISE.search(headline):
+    if status in _NO_PRAISE and _PRAISE.search(parsed.headline):
         return None, [f"praise in the headline of a {status} answer"]
+    # The status in the notes' own words, when the headline claimed something nobody can check.
+    headline = _to_them(checked(parsed.headline, MAX_HEADLINE)) or question.status_detail or ""
+
+    saved = dict(enumerate(_sentences(question.one_strong_answer or ""), start=1))
+
+    # The wrong idea first: what it says, nothing after it says again. Only where the interviewer
+    # recorded one — "too vague" is not wrong — and in their own words: described, it was once the
+    # RIGHT idea under "what went wrong".
+    misconception = correction = ""
+    used: set[int] = set()
+    if status == "incorrect" or (question.misconception and status != "correct"):
+        if saved:
+            used = {n for n in parsed.correction_from if n in saved}
+            correction = _cap(" ".join(saved[n] for n in sorted(used)), MAX_RIGHT)
+        else:
+            correction = checked(parsed.correction, MAX_RIGHT)
+        if correction and question.went_wrong:
+            misconception = f"You said “{_quote(question.went_wrong[-1].said)}”."
+    if status == "incorrect" and not correction and not saved:
+        return None, ["a wrong answer without the correct reasoning"]
+    told = [text for text in (misconception, correction) if text]
 
     strengths: list[WriteupPoint] = []
-    for item in parsed.strengths[:MAX_STRENGTHS]:
+    for item in parsed.strengths:
         if not item.point.strip():
             continue
         if item.evidence and not quoted(item.evidence, spoken):
             problems.append(f"strength quote not in the answer: {item.evidence[:60]!r}")
             continue
-        strengths.append(WriteupPoint(point=_cap(item.point), evidence=_cap(item.evidence)))
+        point = _to_them(checked(item.point, MAX_POINT))
+        if point and not _said_already(point, [s.point for s in strengths]):
+            strengths.append(WriteupPoint(point=point, evidence=_quote(item.evidence)))
     if not spoken.strip() or status in ("unanswered", "not_reached"):
         if strengths:
             problems.append("strengths for an answer that was not given")
         strengths = []
 
+    # Marked on the page already, from the interview's own judgement.
+    listed = [point.statement for point in question.key_points if point.covered is not None]
     gaps: list[WriteupPoint] = []
-    quoted_already: set[str] = set()
-    for item in parsed.gaps[:MAX_GAPS]:
-        if not item.point.strip():
+    quoted_already = {_norm(s.evidence) for s in strengths[:MAX_STRENGTHS]}
+    for item in parsed.gaps:
+        point = _to_them(checked(item.point, MAX_POINT))
+        if saved:
+            fix = "" if item.fix_from in used else saved.get(item.fix_from, "")
+        else:
+            fix = checked(item.fix, MAX_FIX)
+        if not point:
             continue
         evidence = item.evidence
         if evidence and not quoted(evidence, spoken):
@@ -248,32 +442,43 @@ def check(raw: Any, question: QuestionReport) -> tuple[Writeup | None, list[str]
             # And a one-sentence vague answer quoted whole under all three of
             # its gaps (live, session C): the student reads it once.
             evidence = ""
+        quoted_wrong = bool(evidence and misconception) and (
+            _norm(evidence) in _norm(misconception) or _said_already(evidence, [misconception])
+        )
+        if quoted_wrong or _said_already(point, [*told, *listed]):
+            problems.append(f"said already: {point[:60]!r}")
+            continue
+        if saved and not evidence and not item.fix_from:
+            # Nothing they said and nothing to say instead: the key points' ✕, in other words.
+            problems.append(f"nothing behind it: {point[:60]!r}")
+            continue
         if evidence:
             quoted_already.add(_norm(evidence))
-        gaps.append(
-            WriteupPoint(point=_cap(item.point), evidence=_cap(evidence), fix=_cap(item.fix))
-        )
+        if saved:
+            used.add(item.fix_from)
+        elif fix and _said_already(fix, [*told, point]):
+            fix = ""
+        gaps.append(WriteupPoint(point=point, evidence=_quote(evidence), fix=fix))
+        told += [text for text in (point, fix) if text]
+        if len(gaps) == MAX_GAPS:
+            break
 
-    misconception, correction = _cap(parsed.misconception), _cap(parsed.correction, 700)
-    if status == "correct" and not question.went_wrong:
-        misconception = correction = ""
-    if status == "incorrect" and not correction:
-        return None, ["a wrong answer without the correct reasoning"]
-
-    steps = [
-        _cap(step, 240)
-        for step in parsed.next_steps
-        if step.strip() and len(step.strip()) >= 25 and not _GENERIC.match(step.strip())
-    ][:MAX_STEPS]
+    steps = []
+    for step in parsed.next_steps:
+        kept = checked(step, MAX_STEP)
+        if len(kept) >= 25 and not _GENERIC.match(kept) and not _said_already(kept, told):
+            steps.append(kept)
     return (
         Writeup(
             headline=headline,
-            strengths=strengths,
+            strengths=strengths[:MAX_STRENGTHS],
             gaps=gaps,
             misconception=misconception,
             correction=correction,
-            model_answer=_cap(parsed.model_answer, MAX_ANSWER),
-            next_steps=steps,
+            model_answer=""
+            if question.one_strong_answer
+            else checked(parsed.model_answer, MAX_ANSWER),
+            next_steps=steps[:MAX_STEPS],
         ),
         problems,
     )
@@ -293,12 +498,12 @@ _running_lock = threading.Lock()
 def wanted(question: QuestionReport) -> bool:
     """A question there is something to explain about: it was judged. Not a
     `not_judged` one — the writer explains a verdict and never makes one, and
-    there the interview made none for it to explain."""
-    return bool(question.question_key) and question.status not in (
-        None,
-        "not_reached",
-        "not_judged",
-    )
+    there the interview made none for it to explain. Nor one left unanswered
+    that has a saved answer: with nothing said there is nothing to explain,
+    and the key points and that answer are what the question needed."""
+    if not question.question_key or question.status in (None, "not_reached", "not_judged"):
+        return False
+    return not (question.status == "unanswered" and question.one_strong_answer)
 
 
 def brief_hash(question: QuestionReport) -> str:
@@ -354,7 +559,8 @@ def write_one(
 
     calls, problems = [], []
     for job in jobs or (JOB_NOTES, JOB_NOTES_FALLBACK):
-        result = llm.structured(job=job, system=SYSTEM, user=brief(question), schema=SCHEMA)
+        system, schema = asked_for(question)
+        result = llm.structured(job=job, system=system, user=brief(question), schema=schema)
         result.prompt_version = PROMPT_VERSION
         calls.append(result)
         if not result.ok:

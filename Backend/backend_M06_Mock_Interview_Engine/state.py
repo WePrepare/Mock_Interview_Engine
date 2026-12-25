@@ -27,6 +27,7 @@ before anything the interviewer can read is built from this state (FR-6.15).
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from typing import Literal
 from uuid import UUID
 
 from ai_core.timeutil import as_utc
@@ -35,6 +36,7 @@ from pydantic import BaseModel, Field
 from . import degrade, difficulty
 from .contracts import (
     DEPTH_CAP,
+    JUDGED_CATEGORIES,
     InterviewPlan,
     Move,
     ProbeLadderState,
@@ -44,6 +46,7 @@ from .contracts import (
     TopicState,
     TurnView,
 )
+from .phrasebook import Tally
 
 
 class UnknownEvent(ValueError):
@@ -146,6 +149,9 @@ class SessionState(BaseModel):
     #: last one ("replaced" or "left"), cleared when it is asked.
     skips_at: dict[int, int] = Field(default_factory=dict)
     pending_skip: str | None = None
+    #: Per question (by its turn): whether it was left with nothing but "I don't know" or a
+    #: silence, which is how the notes count it. `tally` reads it for the goodbye.
+    gave_up: dict[str, bool] = Field(default_factory=dict)
     #: The index the NEXT turn will take.
     next_turn_index: int = 0
     transcript: list[TurnView] = Field(default_factory=list)
@@ -255,6 +261,65 @@ class SessionState(BaseModel):
         return sum(
             1 for t in self.transcript if t.skipped and not t.replaced and not t.follow_up_skip
         )
+
+    @property
+    def skip_kind(self) -> Literal["first", "again", "follow_up"] | None:
+        """What skipping the open line does: `follow_up` moves on from a question already
+        answered, `first` brings a different one at the same number, `again` leaves it as not
+        answered. None when there is nothing to skip.
+
+        Answered means an answer was judged on its content, not that a deeper rung is open: a
+        student who answered and then skipped "what actually happens there?" was told they had
+        skipped the question, and the second time it counted as not answered (26 Dec, found in a
+        real interview's log)."""
+        question = self.open_question_turn()
+        asked = self.turn(self.open_turn_id) if self.open_turn_id else None
+        if (
+            question is None
+            or asked is None
+            or "closing" in (asked.question_source, question.question_source)
+        ):
+            return None
+        answered = self.gave_up.get(str(question.turn_id)) is False
+        if answered or (self.ladder is not None and self.ladder.depth > 0):
+            return "follow_up"
+        return "again" if self.skips_at.get(self.questions_asked, 0) else "first"
+
+    @property
+    def tally(self) -> Tally:
+        """How many questions were put to the student, answered and skipped, as the notes count
+        them: a replaced question was still put and skipped, "I don't know" is not an answer,
+        a skipped follow-up is not a skipped question, and one still open when the interview
+        ends was never reached. A retry is the same question again."""
+        asked = answered = skipped = 0
+        question: TurnView | None = None
+        spoke = False
+
+        def close(last: bool) -> None:
+            nonlocal asked, answered, skipped
+            if question is None:
+                return
+            left = question.skipped and not question.follow_up_skip
+            gave_up = self.gave_up.get(str(question.turn_id))
+            if last and not spoke and not left and gave_up is None:
+                return  # still open when the interview ended: never reached
+            asked += 1
+            skipped += left
+            answered += spoke and not gave_up
+
+        for turn in self.transcript:
+            if turn.role == "candidate":
+                spoke = True
+            elif (
+                turn.role == "interviewer"
+                and turn.question_source is not None
+                and turn.probe_move is None
+                and not turn.retry
+            ):
+                close(last=False)
+                question, spoke = (None if turn.question_source == "closing" else turn), False
+        close(last=True)
+        return Tally(asked=asked, answered=answered, skipped=skipped)
 
     def open_question_turn(self) -> TurnView | None:
         """The question the current ladder belongs to: the last NEW question
@@ -506,6 +571,9 @@ def _idle_moved_on(s: SessionState, p: dict, _at: datetime) -> None:
     _require_open(s, "idle.moved_on")
     if not s.idle_offer or s.open_turn_id is None or str(s.open_turn_id) != str(p.get("for")):
         raise InvalidTransition("There is no offer to move on.")
+    question = s.open_question_turn()
+    if question is not None and question.turn_id == s.open_turn_id:
+        s.gave_up[str(question.turn_id)] = True
     s.open_turn_id = None
     s.pending_move = None
     s.awaiting_next = True
@@ -573,12 +641,21 @@ def _probe_decided(s: SessionState, p: dict, _at: datetime) -> None:
         if p.get("ceiling") is not None:
             ladder.ceiling = int(p["ceiling"])
         _thread(s, ladder, move, p)
+    _note_giving_up(s, p)
     if p.get("conduct"):
         # EC-6.4: counted, because the second one ends the session.
         s.flags.conduct_warnings += 1
     if (p.get("screen") or {}).get("injection"):
         s.flags.inputs_flagged += 1
     s.pending_move = move
+
+
+def _note_giving_up(s: SessionState, p: dict) -> None:
+    question = s.open_question_turn()
+    category = p.get("category")
+    if question is not None and category in JUDGED_CATEGORIES:
+        key = str(question.turn_id)
+        s.gave_up[key] = s.gave_up.get(key, True) and category == "dont_know"
 
 
 def _thread(s: SessionState, ladder: ProbeLadderState, move: Move, p: dict) -> None:

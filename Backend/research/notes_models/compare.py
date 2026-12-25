@@ -167,12 +167,14 @@ def strip(content: str) -> str:
     return content[start : end + 1] if start >= 0 and end > start else content
 
 
-def ask(provider: str, key: str, model: str, user: str) -> dict:
+def ask(provider: str, key: str, model: str, q: report.QuestionReport) -> dict:
     """One call; tries strict json_schema, then json_object, then plain."""
+    system, schema = notes_writer.asked_for(q)
+    user = notes_writer.brief(q)
     base = {
         "model": model,
         "messages": [
-            {"role": "system", "content": notes_writer.SYSTEM},
+            {"role": "system", "content": system},
             {"role": "user", "content": user + "\n\nReturn only the JSON object."},
         ],
         "temperature": 0.2,
@@ -185,7 +187,7 @@ def ask(provider: str, key: str, model: str, user: str) -> dict:
             "json_schema",
             {
                 "type": "json_schema",
-                "json_schema": {"name": "writeup", "strict": True, "schema": notes_writer.SCHEMA},
+                "json_schema": {"name": "writeup", "strict": True, "schema": schema},
             },
         ),
         ("json_object", {"type": "json_object"}),
@@ -214,7 +216,7 @@ def ask(provider: str, key: str, model: str, user: str) -> dict:
             last = f"HTTP {exc.code}: {exc.read().decode('utf-8', 'replace')[:160]}"
             if exc.code == 429:
                 time.sleep(float(exc.headers.get("retry-after") or 20) + 1)
-                return ask(provider, key, model, user)
+                return ask(provider, key, model, q)
             if exc.code in (400, 422):
                 continue  # this mode is refused; the next may not be
             return {"error": last, "latency_ms": int((time.perf_counter() - started) * 1000)}
@@ -239,7 +241,7 @@ def ask(provider: str, key: str, model: str, user: str) -> dict:
 
 def run_model(provider: str, model: str, key: str, cases, out: list, lock) -> None:
     for name, q in cases:
-        got = ask(provider, key, model, notes_writer.brief(q))
+        got = ask(provider, key, model, q)
         row = {
             "model": model,
             "case": name,

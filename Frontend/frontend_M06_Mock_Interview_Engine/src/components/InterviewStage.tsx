@@ -134,6 +134,7 @@ import { LiveCoding } from "@ai/m07";
 
 import { codingBufferId, codingRequestFromTurn, fencedAnswer, isCodingQuestion, problemOf } from "../coding";
 import { designAnswer, designUnavailableAnswer, designWorkspaceOf } from "../design";
+import { pastedIn } from "../pasted";
 import { DesignRoom } from "./DesignRoom";
 import { useInterviewStream } from "../stream";
 import { announcement } from "../announce";
@@ -1139,30 +1140,6 @@ function HintButton({
   );
 }
 
-/**
- * What a skip of the open line would do (2026-10-07), as the backend decides
- * it: at a question's opening, the first skip at its number brings a
- * different question (`first`); skipping that replacement too leaves it,
- * counted as not answered (`again`); with a follow-up open, it moves on
- * (`follow_up`). Null when there is nothing to skip.
- */
-function skipKind(session: Session): "first" | "again" | "follow_up" | null {
-  const open = session.transcript.find((t) => t.turn_id === session.open_turn_id);
-  if (!open || open.role !== "interviewer" || open.question_source === "closing") return null;
-  const opened = session.transcript.filter(
-    (t) =>
-      t.role === "interviewer" &&
-      t.question_source &&
-      t.question_source !== "closing" &&
-      !t.probe_move &&
-      !t.retry,
-  );
-  if (opened.length === 0) return null;
-  if (open.probe_depth > 0) return "follow_up";
-  const before = opened[opened.length - 2];
-  return before?.replaced ? "again" : "first";
-}
-
 /** Skip, with what it will cost said before it is pressed — like the hint's
  *  price: a rule discovered afterwards is a penalty, one shown first is a
  *  choice. */
@@ -1470,6 +1447,16 @@ function CurrentQuestion({
   );
 }
 
+const notesKey = (sessionId: string) => `m06-notes-${sessionId}`;
+
+function ownNotes(sessionId: string): string {
+  try {
+    return window.localStorage.getItem(notesKey(sessionId)) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 /** The conversation, with the student's own notes beside it. Notes stay in
  *  this browser (they are a scratchpad, not an answer, and are never sent). */
 function SidePanel({
@@ -1481,19 +1468,12 @@ function SidePanel({
   convoRef: React.RefObject<HTMLDivElement | null>;
   children: React.ReactNode;
 }) {
-  const key = `m06-notes-${sessionId}`;
   const [tab, setTab] = useState<"conversation" | "notes">("conversation");
-  const [notes, setNotes] = useState(() => {
-    try {
-      return window.localStorage.getItem(key) ?? "";
-    } catch {
-      return "";
-    }
-  });
+  const [notes, setNotes] = useState(() => ownNotes(sessionId));
   function save(next: string) {
     setNotes(next);
     try {
-      window.localStorage.setItem(key, next);
+      window.localStorage.setItem(notesKey(sessionId), next);
     } catch {
       /* a private window: the notes stay on the page */
     }
@@ -1642,6 +1622,8 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
   const justStarted = Boolean((useLocation().state as { justStarted?: boolean } | null)?.justStarted);
 
   const [draft, setDraft] = useState("");
+  // What was pasted into the answer box: an answer sends how much of it was pasted, never what (`pasted.ts`).
+  const pastes = useRef<string[]>([]);
   const [codeMode, setCodeMode] = useState(false);
   // What was dictated into the box. Its filler count moved to the server
   // (2026-10-22, `delivery.py`), which says one thresholded thing instead of
@@ -2615,6 +2597,11 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
     setPreview("");
     setRestoredDraft(false);
     const boxHad = draft;
+    // Only words the student typed: a spoken answer has its own record, and code is pasted for good reasons.
+    const pasted =
+      spoken === undefined && !codeMode
+        ? pastedIn(text, pastes.current, [ownNotes(sessionId), ...data.transcript.map((turn) => turn.text)].join("\n"))
+        : 0;
     // A80: one record per answer; a retry or a reconnect sends the same id.
     const record = held ?? newSendRecord(data.open_turn_id, typed);
     answer.mutate(
@@ -2624,6 +2611,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
         text,
         ...(asr ? { asr } : {}),
         ...(cut ? { completion_reason: "interrupted" as const } : {}),
+        ...(pasted ? { pasted_chars: pasted } : {}),
       },
       {
         onError: (err) => {
@@ -3082,6 +3070,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
                 id="answer"
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
+                onPaste={(event) => pastes.current.push(event.clipboardData.getData("text"))}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && (event.metaKey || event.ctrlKey))
                     submit();
@@ -3321,9 +3310,9 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
                     Repeat the question
                   </Button>
                 )}
-                {!data.in_closing && canAnswer && skipKind(data) && (
+                {!data.in_closing && canAnswer && data.skip && (
                   <SkipButton
-                    kind={skipKind(data)!}
+                    kind={data.skip}
                     busy={skip.isPending}
                     onSkip={() => {
                       if (!data.open_turn_id) return;
