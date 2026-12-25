@@ -250,6 +250,9 @@ export interface Session {
   connection_note: string | null;
   current_segment: number;
   questions_asked: number;
+  /** What skipping the open line would do: a different question (`first`), left as not answered
+   *  (`again`), or moving on from a question already answered (`follow_up`). Null: nothing to skip. */
+  skip: "first" | "again" | "follow_up" | null;
   /** The interviewer turn the answer box posts to. Null when nothing is open. */
   open_turn_id: string | null;
   transcript: TurnView[];
@@ -540,6 +543,16 @@ export interface SessionReport {
   /** 2026-11-22: this interview against the student's goal (M22), worked
    *  out by code: open topics it asked about, and the days left. */
   goal_line?: string | null;
+  /** 26 Dec: typed answers that read as an AI tool's. Raised once, after the interview; it changes no mark. */
+  concern?: Concern | null;
+}
+
+export interface Concern {
+  title: string;
+  text: string;
+  assurance: string;
+  /** Each question, and what was seen in the answer to it. */
+  answers: { question: string; seen: string[] }[];
 }
 
 /** §6.8: what a returning page needs (`GET /resume-state`). A read only —

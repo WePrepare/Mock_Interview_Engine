@@ -15,6 +15,7 @@ import {
   gaps,
   idealAnswer,
   needsWork,
+  isExplained,
   nextSteps,
   strengths,
   weakest,
@@ -156,8 +157,29 @@ describe("the correct idea and the answer to compare against", () => {
   });
 
   it("takes the written next steps, else the study list", () => {
-    expect(nextSteps(question("vague", { writeup: WRITTEN, study: ["Read chapter 3"] }))).toEqual(WRITTEN.next_steps);
+    expect(nextSteps(question("vague", { writeup: WRITTEN, study: ["Read chapter 3"] }))).toEqual(
+      WRITTEN.next_steps.slice(0, 1),
+    );
     expect(nextSteps(question("vague", { study: ["Read chapter 3"] }))).toEqual(["Read chapter 3"]);
+  });
+
+  it("gives one next step, and never a key point the list already marks", () => {
+    const study = [
+      "Clear up this misunderstanding: thinks keys are sorted.",
+      "Be ready to cover: Names a bounded load factor.",
+      "Practise explaining the mechanism.",
+    ];
+    const key_points = [{ statement: "Names a bounded load factor", covered: false }];
+    expect(nextSteps(question("vague", { key_points, study }))).toEqual(["Practise explaining the mechanism."]);
+    const written = { ...WRITTEN, next_steps: [] };
+    expect(nextSteps(question("vague", { writeup: written, key_points, study })), "it said it already").toEqual([]);
+  });
+
+  it("promises an explanation only where one is written", () => {
+    expect(isExplained(question("vague"))).toBe(true);
+    expect(isExplained(question("unanswered"))).toBe(true);
+    expect(isExplained(question("unanswered", { one_strong_answer: "Saved." }))).toBe(false);
+    expect(isExplained(question("not_reached"))).toBe(false);
   });
 });
 

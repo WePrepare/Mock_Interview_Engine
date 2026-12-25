@@ -70,12 +70,13 @@ import {
   firstAnswer,
   gaps,
   idealAnswer,
+  isExplained,
   needsWork,
   nextSteps,
   strengths,
   weakest,
 } from "../notes";
-import type { QuestionReport, ReportSummary, SessionReport } from "../types";
+import type { Concern, QuestionReport, ReportSummary, SessionReport } from "../types";
 import { StatusBadge, StatusIcon } from "./Status";
 
 /** The notes as plain text, for the student to send where they choose. */
@@ -368,6 +369,28 @@ function Opening({ data }: { data: SessionReport }) {
   );
 }
 
+/** 26 Dec: answers that read as an AI tool's, raised by the panel once the interview is over. A concern and not a
+ *  finding: it says what was seen, that it can be ignored, and that no mark moved. */
+function ConcernCard({ concern }: { concern: Concern }) {
+  return (
+    <section aria-labelledby="concern-title" className="mt-5 rounded-2xl border border-line bg-surface p-5">
+      <h2 id="concern-title" className="text-sm font-semibold text-ink">
+        {concern.title}
+      </h2>
+      <p className="mt-1.5 text-sm leading-relaxed text-ink">{concern.text}</p>
+      <ul className="mt-4 divide-y divide-line border-y border-line">
+        {concern.answers.map((answer) => (
+          <li key={answer.question} className="py-3 text-sm leading-relaxed">
+            <p className="text-ink">{answer.question}</p>
+            <p className="mt-0.5 text-ink-soft">{answer.seen.join(" ")}</p>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-sm leading-relaxed text-ink-soft">{concern.assurance}</p>
+    </section>
+  );
+}
+
 /** What else to take away: more topics to work on, and anything that came up more than once. */
 function Overview({ data }: { data: SessionReport }) {
   const focus = (data.summary?.focus ?? []).slice(1);
@@ -487,6 +510,13 @@ function QuestionCard({
   const ideal = idealAnswer(question);
   const steps = nextSteps(question);
   const conflict = bandConflict(question);
+  // Open only where nothing else on the card teaches the answer: under every one, the notes ran long and said the
+  // same thing twice (26 Dec). A skipped question's stays folded, so seven skips are not seven essays.
+  const untaught =
+    (question.status === "incorrect" || question.status === "unanswered") &&
+    !question.skipped &&
+    !fixed?.right &&
+    !missed.some((point) => point.fix);
   const correct = question.status === "correct";
   const headingId = `question-${index + 1}`;
   const missedTitle = correct
@@ -522,7 +552,7 @@ function QuestionCard({
           {question.writeup?.headline || question.status_detail}
         </p>
       )}
-      {writing && !question.writeup && question.status && question.status !== "not_reached" && (
+      {writing && isExplained(question) && !question.writeup && (
         <p className="mt-1 text-2xs text-ink-faint">Writing a detailed explanation of this answer…</p>
       )}
       {conflict && (
@@ -600,7 +630,7 @@ function QuestionCard({
       <KeyPoints question={question} />
 
       {ideal && (
-        <details open={!correct && question.status !== "not_reached"} className="mt-4 rounded-xl bg-surface-sunken p-3">
+        <details open={untaught} className="mt-4 rounded-xl bg-surface-sunken p-3">
           <summary className="cursor-pointer text-xs font-semibold text-ink-soft hover:text-ink">
             {ideal.source === "written" ? "A model answer" : "One strong answer"}
             {ideal.source === "unreviewed" ? " · not yet reviewed by a person" : ""}
@@ -877,6 +907,7 @@ export function SessionNotes({ sessionId }: { sessionId: string }) {
       </header>
 
       <Opening data={data} />
+      {data.concern && <ConcernCard concern={data.concern} />}
       <Overview data={data} />
       {data.summary && <More summary={data.summary} />}
 

@@ -48,6 +48,11 @@ class Lines:
     #: The goodbye when the interview ends with time still on the clock. "That's time" there was
     #: wrong: said with 9 minutes left after "No, that is all, thank you" (20 Dec live run, row 16).
     session_close_early: str
+    #: Said after the goodbye when the student skipped much of the interview (26 Dec): seven
+    #: questions skipped in a row ended on the same words as a full interview. `{answered}` of
+    #: `{asked}`, as the notes count them; `answered_none` when that is none.
+    answered_some: str
+    answered_none: str
     time_up: str
     #: §3.2.3 — the line between two rounds. Trap: "the transition between
     #: rounds is where immersion breaks. A hard cut from DSA to HR feels like
@@ -173,6 +178,14 @@ LINES: dict[Register, Lines] = {
         drill_close="That's the drill. Your notes are ready.",
         session_close="That's time. Thanks — I'm putting your notes together now.",
         session_close_early="Thanks for your time. I'm putting your notes together now.",
+        answered_some=(
+            "You answered {answered} of the {asked} questions today. All the best for your next "
+            "attempt, and I look forward to seeing you back on WePrepare."
+        ),
+        answered_none=(
+            "All {asked} questions went unanswered today, and that's alright. All the best for "
+            "your next attempt, and I look forward to seeing you back on WePrepare."
+        ),
         time_up="We're at time, so I'll stop us here.",
         bridge="Alright — let's switch gears.",
         bridge_to="Alright — let's switch gears. Next up: {topic}.",
@@ -239,6 +252,14 @@ LINES: dict[Register, Lines] = {
         drill_close="That's the drill.",
         session_close="That's time. Your report is being prepared.",
         session_close_early="Thanks. Your report is being prepared.",
+        answered_some=(
+            "You answered {answered} of the {asked} questions today. All the best for your next "
+            "attempt. We look forward to seeing you back on WePrepare."
+        ),
+        answered_none=(
+            "All {asked} questions went unanswered today. All the best for your next attempt. "
+            "We look forward to seeing you back on WePrepare."
+        ),
         time_up="We're at time.",
         bridge="Let's move to the next part.",
         bridge_to="Let's move to the next part: {topic}.",
@@ -301,6 +322,14 @@ LINES: dict[Register, Lines] = {
         drill_close="Done.",
         session_close="That's time. Report's being prepared.",
         session_close_early="Thanks. Report's being prepared.",
+        answered_some=(
+            "You answered {answered} of {asked}. All the best for the next attempt. "
+            "We look forward to seeing you back on WePrepare."
+        ),
+        answered_none=(
+            "All {asked} went unanswered. All the best for the next attempt. "
+            "We look forward to seeing you back on WePrepare."
+        ),
         time_up="Time.",
         bridge="Moving on.",
         bridge_to="Moving on. {topic}.",
@@ -616,6 +645,32 @@ __all__ = [
 CLOSE_AS_TIME_S = 90.0
 
 
-def goodbye(lines: Lines, time_left_s: float) -> str:
-    """The closing line: "That's time" only when it is nearly so."""
-    return lines.session_close if time_left_s <= CLOSE_AS_TIME_S else lines.session_close_early
+#: Skips before the goodbye mentions them: this many whatever else was answered, or at least
+#: `FEW_SKIPS` when they were as many as the answers. One skip is a choice, not a pattern.
+MANY_SKIPS = 3
+FEW_SKIPS = 2
+
+
+@dataclass(frozen=True)
+class Tally:
+    """The questions put to the student, as the notes count them (`SessionState.tally`)."""
+
+    asked: int = 0
+    answered: int = 0
+    skipped: int = 0
+
+    @property
+    def mostly_skipped(self) -> bool:
+        return self.skipped >= MANY_SKIPS or (
+            self.skipped >= FEW_SKIPS and self.skipped >= self.answered
+        )
+
+
+def goodbye(lines: Lines, time_left_s: float, tally: Tally | None = None) -> str:
+    """The closing line: "That's time" only when it is nearly so. After many skips it also says
+    how many questions were answered, and wishes them well for the next attempt."""
+    close = lines.session_close if time_left_s <= CLOSE_AS_TIME_S else lines.session_close_early
+    if tally is None or not tally.mostly_skipped:
+        return close
+    said = lines.answered_some if tally.answered else lines.answered_none
+    return f"{close} {said.format(answered=tally.answered, asked=tally.asked)}"

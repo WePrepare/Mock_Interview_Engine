@@ -14,17 +14,19 @@ import uuid
 
 import pytest
 
-from backend_M06_Mock_Interview_Engine import store
+from backend_M06_Mock_Interview_Engine import report, store
 from backend_M06_Mock_Interview_Engine.phrasebook import LINES as REGISTERS
+from backend_M06_Mock_Interview_Engine.phrasebook import Tally, goodbye
 from backend_M06_Mock_Interview_Engine.report import SKIPPED_LEFT, SKIPPED_REPLACED
 from backend_M06_Mock_Interview_Engine.state import InvalidTransition
 
+from .day10 import deep_bank
 from .stubs import BankQuestions, NoClaims, StubLLM, verdict
 from .test_engine import make, say
 
 
-def live(db, *, mode="mock", minutes=30):
-    bank = BankQuestions()
+def live(db, *, mode="mock", minutes=30, bank=None):
+    bank = bank or BankQuestions()
     engine = make(db, llm=StubLLM([verdict()] * 60), m05=bank, m01=NoClaims())
     row, _ = store.create_session(
         engine.db, candidate_id=uuid.uuid4(), kind="mock", mode=mode, minutes=minutes
@@ -112,11 +114,43 @@ def test_skipping_a_follow_up_moves_on_with_nothing_against_it(db):
     assert len(bank.observed) == observed_before, "no penalty for a follow-up"
 
 
+def test_an_answered_question_is_not_skipped_by_skipping_what_was_asked_about_it(db):
+    """26 Dec, in a real interview's log: a vague answer, then "what actually happens there?"
+    skipped. That follow-up stays at depth 0, so the question was recorded as skipped, and the
+    second time as not answered, with points taken."""
+    bank = deep_bank()
+    engine = make(db, llm=StubLLM([verdict(category="vague")] * 60), m05=bank, m01=NoClaims())
+    row, _ = store.create_session(
+        engine.db, candidate_id=uuid.uuid4(), kind="mock", mode="mock", minutes=30
+    )
+    engine.start(row.id)
+    assert engine.state(row.id).skip_kind == "first"
+    skip(engine, row)
+    assert engine.state(row.id).skip_kind == "again"
+    state = say(engine, row, "It uses hashing.")
+    assert state.ladder.depth == 0 and state.skip_kind == "follow_up"
+    observed_before = len(bank.observed)
+
+    state = skip(engine, row)
+    assert state.skips_left == 0 and state.tally == Tally(asked=2, answered=1, skipped=1)
+    assert len(bank.observed) == observed_before, "nothing against it"
+
+
+def test_a_question_only_given_up_on_can_still_be_skipped_for_another(db):
+    engine = make(
+        db, llm=StubLLM([verdict(category="dont_know")] * 9), m05=deep_bank(), m01=NoClaims()
+    )
+    row, _ = store.create_session(
+        engine.db, candidate_id=uuid.uuid4(), kind="mock", mode="mock", minutes=30
+    )
+    engine.start(row.id)
+    engine.answer(row.id, engine.state(row.id).open_turn_id, "I don't know")
+    assert engine.state(row.id).skip_kind == "first"
+
+
 def test_an_answered_question_whose_follow_up_was_skipped_is_not_called_skipped(db):
     """21 Dec live run, row 108: recurrence relations was answered, its follow-up
     skipped, and the library listed it "Worth practising · Skipped"."""
-    from backend_M06_Mock_Interview_Engine import report
-
     engine, row, _ = live(db)
     state = say(engine, row, "It hashes the key to a bucket and reads that bucket.")
     assert state.ladder is not None and state.ladder.depth > 0, "a follow-up is open"
@@ -193,3 +227,71 @@ def test_a_question_skipped_once_is_not_offered_in_the_next_interview(db):
     assert selections, "the next interview asked M05 for a question"
     assert all(str(skipped) in r["seen_item_ids"] for r in selections)
     assert skipped not in {t.question_id for t in questions(engine.state(later.id))}
+
+
+# ── the goodbye after many skips (26 Dec) ─────────────────────────────────
+
+
+def _notes_count(db, engine, row, state) -> tuple[int, int]:
+    """(answered, put to the student), as the notes count them."""
+    built = report.build(state, store.events_for(db, row.id), engine.clock())
+    put = [q for q in built.questions if q.status != "not_reached"]
+    return sum(q.status != "unanswered" for q in put), len(put)
+
+
+def test_after_many_skips_the_goodbye_says_how_many_were_answered(db):
+    """A tester skipped seven questions in a row, and the panel said goodbye as it does after a
+    full interview."""
+    engine, row, _ = live(db, bank=deep_bank())
+    say(engine, row, "It hashes the key to a bucket and reads that bucket.")
+    skip(engine, row)  # the follow-up: moving on, not a skipped question
+    for _ in range(4):
+        skip(engine, row)
+    state = engine.end(row.id, "ended_by_student")
+    assert state.tally == Tally(asked=5, answered=1, skipped=4), "the one still open is not counted"
+    assert _notes_count(db, engine, row, state) == (1, 5), "the panel and the notes agree"
+    bye = state.transcript[-1].text
+    assert "You answered 1 of the 5 questions" in bye or "You answered 1 of 5" in bye
+    assert "All the best for" in bye and "next attempt" in bye and "WePrepare" in bye
+
+
+def test_skipping_everything_is_said_kindly(db):
+    engine, row, _ = live(db)
+    for _ in range(3):
+        skip(engine, row)
+    state = engine.end(row.id, "ended_by_student")
+    assert state.tally.answered == 0
+    assert "All 3 " in state.transcript[-1].text
+
+
+def test_i_do_not_know_is_not_counted_as_an_answer(db):
+    """The notes call it "Not answered"; the goodbye must not call it answered."""
+    llm = StubLLM([verdict(band="below", category="dont_know")] * 60)
+    engine = make(db, llm=llm, m05=BankQuestions(), m01=NoClaims())
+    row, _ = store.create_session(
+        engine.db, candidate_id=uuid.uuid4(), kind="mock", mode="mock", minutes=30
+    )
+    engine.start(row.id)
+    say(engine, row, "I don't know")
+    state = engine.end(row.id, "ended_by_student")
+    assert (state.tally.answered, state.tally.asked) == (0, 1)
+    assert _notes_count(db, engine, row, state) == (0, 1)
+
+
+def test_one_skip_is_a_choice_and_nothing_is_said_about_it(db):
+    engine, row, _ = live(db)
+    skip(engine, row)
+    state = engine.end(row.id, "ended_by_student")
+    assert "answered" not in state.transcript[-1].text
+
+
+@pytest.mark.parametrize("register", list(REGISTERS))
+def test_the_goodbye_counts_only_when_much_was_skipped(register):
+    lines = REGISTERS[register]
+    plain = lines.session_close_early
+    assert goodbye(lines, 600, Tally(asked=10, answered=8, skipped=2)) == plain
+    assert goodbye(lines, 600, Tally(asked=3, answered=2, skipped=1)) == plain
+    said = goodbye(lines, 600, Tally(asked=10, answered=3, skipped=7))
+    assert said.startswith(plain)
+    assert "3 of" in said and "10" in said and "{" not in said
+    assert goodbye(lines, 0, Tally(asked=7, answered=0, skipped=7)).startswith(lines.session_close)

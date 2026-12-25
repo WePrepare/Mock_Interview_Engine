@@ -99,6 +99,13 @@ export const STATUS_ORDER: AnswerStatus[] = [
  *  "practise this next" link agrees with the notes' own "Work on first". */
 export const FOCUS_ORDER: AnswerStatus[] = ["incorrect", "unanswered", "vague", "unsupported", "partial"];
 
+/** Whether a written explanation is coming: `notes_writer.wanted`. An answer never given has none; its key points
+ *  and saved answer say what the question needed. */
+export function isExplained(question: QuestionReport): boolean {
+  if (!question.status || question.status === "not_reached" || question.status === "not_judged") return false;
+  return !(question.status === "unanswered" && question.one_strong_answer);
+}
+
 export function needsWork(question: QuestionReport): boolean {
   return question.status ? FOCUS_ORDER.includes(question.status) : false;
 }
@@ -162,9 +169,15 @@ export function idealAnswer(
   return null;
 }
 
+/** One thing to do next. A written note that names none has said it already. The study list's "Be ready to cover: …"
+ *  is a key point again, which the list above it marks ✕, and its "Clear up this misunderstanding: …" is the line under
+ *  "What went wrong" (26 Dec: the notes repeated themselves). */
 export function nextSteps(question: QuestionReport): string[] {
-  const written = question.writeup?.next_steps ?? [];
-  return written.length ? written : (question.study ?? []);
+  if (question.writeup) return question.writeup.next_steps.slice(0, 1);
+  const listed = Boolean(question.key_points?.length);
+  return (question.study ?? []).filter(
+    (line) => !line.startsWith("Clear up this misunderstanding:") && !(listed && line.startsWith("Be ready to cover:")),
+  );
 }
 
 /** The student's first answer — what they said before any follow-up. */

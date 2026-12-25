@@ -19,6 +19,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
+from . import authorship
 from .contracts import (
     DESIGN_NOT_SCORED,
     DRAFT_NOT_SCORED,
@@ -304,6 +305,9 @@ class SessionReport(BaseModel):
     #: ask again), `ready`, or `partial` (some could not be written, and those
     #: questions show what the interview recorded).
     writeups: str = "none"
+    #: 26 Dec: typed answers that read as an AI tool's, raised once the interview is over and
+    #: never marked down (`authorship.py`). None when nothing was seen, and mid-session.
+    concern: authorship.Concern | None = None
     #: 2026-11-22: one line tying this interview to the student's goal
     #: (M22), computed here, never written by a model: how many of the
     #: topics the goal still needs it asked about, and the days left.
@@ -1117,6 +1121,7 @@ def build(
         plan_changes=plan_changes,
         notes=notes,
         summary=_summary(state, questions, deliveries) if final else Summary(),
+        concern=authorship.concern(events) if final and state.kind != "drill" else None,
     )
 
 

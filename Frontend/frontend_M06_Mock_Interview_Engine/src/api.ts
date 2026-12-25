@@ -385,6 +385,8 @@ export function useAnswer(id: string) {
       completion_reason?: "submit" | "interrupted";
       /** A80: the same id on every try of one answer, so a retry is never a second answer. */
       client_submission_id?: string;
+      /** How many of a typed answer's characters were pasted in: the count, never the text. */
+      pasted_chars?: number;
     }) => api.post<Session>(`/v1/interviews/${id}/answer`, body),
     onSuccess: write,
   });

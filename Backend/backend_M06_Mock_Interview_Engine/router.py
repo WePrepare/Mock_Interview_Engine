@@ -19,7 +19,7 @@ import uuid
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timedelta
 from hmac import compare_digest
-from typing import Annotated
+from typing import Annotated, Literal
 
 from ai_core.db import engine as db_engine
 from ai_core.db import get_session
@@ -261,6 +261,9 @@ class AnswerIn(BaseModel):
     #: A80 (24 Dec audit): the browser's id for this one answer, the same on every try of it.
     #: Recorded with the answer; a retry is still recognised by the turn and the words (AC-6.16).
     client_submission_id: str | None = Field(default=None, max_length=64)
+    #: 26 Dec: how many of a typed answer's characters were pasted into the box — the count, never
+    #: the text, and not from the student's own notes. Read by the concern card (`authorship.py`).
+    pasted_chars: int | None = Field(default=None, ge=0)
 
 
 class InterruptionIn(BaseModel):
@@ -296,6 +299,9 @@ class SessionOut(BaseModel):
     #: The interviewer turn waiting for an answer — what the answer box posts to.
     open_turn_id: uuid.UUID | None
     transcript: list[TurnView]
+    #: What skipping the open line would do, said on the button before it is pressed
+    #: (`SessionState.skip_kind`). None when there is nothing to skip.
+    skip: Literal["first", "again", "follow_up"] | None = None
     #: What the next hint would cost, before it is taken (FR-6.7, §32.5).
     hint: HintOffer
     #: Who is asking (FR-6.3): the persona of the question being worked on.
@@ -452,6 +458,7 @@ def session_out(state: SessionState, now: datetime | None = None) -> SessionOut:
         questions_asked=state.questions_asked,
         open_turn_id=state.open_turn_id,
         transcript=state.transcript,
+        skip=state.skip_kind,
         hint=hint_offer(state),
         interviewer=_interviewer_card(state),
         retry_offered=state.retry_offer is not None,
@@ -1489,6 +1496,7 @@ def answer(
             asr=body.asr.model_dump(mode="json") if body.asr else None,
             completion_reason=body.completion_reason,
             client_submission_id=body.client_submission_id,
+            pasted_chars=body.pasted_chars,
         )
     except SessionNotFound as exc:
         raise HTTPException(status_code=404, detail="No such session.") from exc

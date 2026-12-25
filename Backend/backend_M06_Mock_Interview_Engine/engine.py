@@ -1367,6 +1367,7 @@ class Engine:
         asr: dict | None = None,
         completion_reason: str | None = None,
         client_submission_id: str | None = None,
+        pasted_chars: int | None = None,
     ) -> SessionState:
         row = self.row(session_id)
         self.back(session_id)
@@ -1392,6 +1393,8 @@ class Engine:
             # A80: which try of which answer this was, kept with it (the browser sends the same id
             # on every try).
             payload["client_submission_id"] = client_submission_id
+        if pasted_chars and not asr:
+            payload["pasted_chars"] = pasted_chars
         # M11's FR-11.6: the thinking done while the student paused is used
         # only for these exact words — anything else and the model is asked.
         ahead = prefill.take(session_id, question_turn_id)
@@ -1595,7 +1598,7 @@ class Engine:
         said = seated(state)[0].said()
         if state.kind == SessionKind.drill.value:
             return said.drill_close
-        return goodbye(said, state.time_remaining_s(utcnow()))
+        return goodbye(said, state.time_remaining_s(utcnow()), state.tally)
 
     def _close_m05(self, row: InterviewSession, state: SessionState) -> None:
         if state.kind != SessionKind.mock.value:
@@ -2362,19 +2365,12 @@ class Engine:
             raise InvalidTransition("That question has already moved on.")
         asked = state.turn(state.open_turn_id)
         question = state.open_question_turn()
-        if (
-            asked is None
-            or question is None
-            or "closing"
-            in (
-                asked.question_source,
-                question.question_source,
-            )
-        ):
+        kind = state.skip_kind
+        if asked is None or question is None or kind is None:
             raise InvalidTransition("This part is for your questions — there's nothing to skip.")
-        follow_up = state.ladder is not None and state.ladder.depth > 0
+        follow_up = kind == "follow_up"
         number = state.questions_asked
-        replaced = not follow_up and state.skips_at.get(number, 0) == 0
+        replaced = kind == "first"
         store.record(
             self.db,
             row,
