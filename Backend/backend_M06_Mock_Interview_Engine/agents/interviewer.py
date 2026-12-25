@@ -41,7 +41,15 @@ from .guard import leaks, names_a_point, screen
 #: (a pushback, a simpler question, "how did you measure that?", the next part,
 #: a harder follow-up) is phrased from the student's own words, in a tone the
 #: decision sets, with a short reaction when one is earned.
-PROMPT_VERSION = "interviewer-5"
+#: interviewer-6 (2026-12-26): a question may not take a false thing for
+#: granted. Asked for something harder with nothing to check it against, the
+#: model asked how poor calibration lowers ROC-AUC (it need not), and how moving
+#: the decision threshold changes the probabilities (it does not). The student
+#: then has to agree with a mistake, and is marked on what they say.
+#: Told only that, it found new false premises, so a deeper question nobody
+#: wrote is now one open case ("Suppose ... what does that do to ..., if
+#: anything?"), about things already named in the conversation.
+PROMPT_VERSION = "interviewer-6"
 
 #: Slack over the persona's budget before a line is refused as too long.
 WORD_SLACK = 10
@@ -132,6 +140,7 @@ MOVE: {move_rule}
 Always:
 - One question. At most {max_words} words in total. End with a question mark.
 - Never state the answer, hint at it, or teach.
+- Everything your question takes for granted must be true. "How does X affect Y?" and "Why does X lead to Y?" both say that it does. If neither the question nor the student said so, ask whether it does.
 - {tone_rule}
 - Pushback is about the reasoning, never the person: professional and respectful, no sarcasm.
 - No filler words of your own ("um", "so basically", "you know").
@@ -160,6 +169,15 @@ ANGLE_TEXT = {
     "measurement": "how they measured or verified it",
 }
 
+#: How a deeper question is asked when nobody wrote one. An open case takes
+#: nothing for granted: whatever is true, the student can say it.
+OPEN_RUNG = (
+    "Ask it as one small case to reason through, in two short sentences: the first changes one "
+    'thing ("Suppose ..."), the second asks what that does to one other thing, "if anything". '
+    "Both things must be ones the question or the student has already named: a method or a term "
+    "nobody has said yet is theirs to bring up. "
+)
+
 SEVERITY_TEXT = {
     "minor": (
         "a small slip in a detail, not a misunderstanding — say it lightly, "
@@ -175,7 +193,8 @@ SEVERITY_TEXT = {
 MOVE_RULES = {
     "rung": (
         "{credit}Go one level deeper on the same question with {angle}. Ground it in what they "
-        "just said. {own}It must be harder than what was asked before, about the same subject."
+        "just said. {own}It must be harder than what was asked before, about the same subject. "
+        "Harder means one more step of reasoning, never a second question or a rarer fact."
     ),
     "challenge": (
         'The student said: "{focus}". That is {severity}. Point at it specifically, in their '
@@ -449,7 +468,7 @@ class Interviewer:
         own = item.follow_ups.get(move.depth or 0) if move.kind == "rung" else None
         move_rule = rule.format(
             angle=ANGLE_TEXT.get(move.angle or "mechanism", ANGLE_TEXT["mechanism"]),
-            own=f'Base it on this follow-up, adapted: "{own}". ' if own else "",
+            own=f'Base it on this follow-up, adapted: "{own}". ' if own else OPEN_RUNG,
             focus=_short(move.focus, 20) or "(their last answer)",
             severity=SEVERITY_TEXT.get(move.severity, SEVERITY_TEXT["material"]),
             credit=(

@@ -7,6 +7,8 @@ one question at a time (`decompose.py`). No engine here: the whole loop is
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from backend_M06_Mock_Interview_Engine import decompose
@@ -62,6 +64,41 @@ def test_a_neutral_line_says_nothing_about_the_answer_either_way():
     assert screen("What goes wrong when every key collides?", "neutral").ok, (
         "a system going wrong is a failure question, not a verdict"
     )
+
+
+def test_a_classifiers_correct_predictions_are_not_a_verdict_on_the_student():
+    line = "Right. Why can a model with mostly correct predictions still rank the classes badly?"
+    assert screen(line, "credit").ok
+    assert screen("Which label is given an incorrect prediction most often?", "neutral").ok
+    assert not screen("That is the correct answer. What next?", "neutral").ok
+    assert not screen("That's the correct label. What next?", "neutral").ok
+    assert not screen("Your prediction was incorrect. Why?", "neutral").ok
+
+
+def test_every_reaction_is_told_not_to_take_a_false_thing_for_granted():
+    """Live, 8 and 26 December: "how does poor calibration lower ROC-AUC?" (it need not)."""
+    llm = StubLLM(probe="Does calibration change the ROC curve, and why?")
+    Interviewer(llm).react(
+        ITEM, Move(kind="rung", depth=1, angle="mechanism", tone="credit"), view=VIEW, name="Varun",
+        last_answer="The key is hashed.", asked=ITEM.stem,
+    )
+    assert "takes for granted must be true" in llm.stream_calls[0]["system"]
+
+
+def test_a_deeper_question_nobody_wrote_is_asked_as_an_open_case():
+    """An open case takes nothing for granted; a written follow-up keeps its own form."""
+    bare = replace(ITEM, follow_ups={})
+    written = replace(ITEM, follow_ups={1: "What does the hash decide?"})
+    said = {}
+    for name, item in (("bare", bare), ("written", written)):
+        llm = StubLLM(probe="Suppose every key is the same. What happens to a lookup, if anything?")
+        Interviewer(llm).react(
+            item, Move(kind="rung", depth=1, angle="mechanism", tone="credit"), view=VIEW,
+            name="Varun", last_answer="The key is hashed.", asked=item.stem,
+        )
+        said[name] = llm.stream_calls[0]["system"]
+    assert "if anything" in said["bare"] and "nobody has said yet" in said["bare"]
+    assert "if anything" not in said["written"] and "What does the hash decide?" in said["written"]
 
 
 def test_every_authored_reaction_passes_the_guard_in_its_own_tone():

@@ -115,7 +115,9 @@ _DOUBT_RE = re.compile(
 #: verdict words are looked for.
 _TECHNICAL_RE = re.compile(
     r"\b(go|goes|going|went|gone|something|anything|can|could|might|will)\s+(go\s+)?wrong\b"
-    r"|\bwrong\s+(order|type|key|bucket|index|value|result|output|node|thread|lock|branch|answer\s+set)\b",
+    r"|\bwrong\s+(order|type|key|bucket|index|value|result|output|node|thread|lock|branch|answer\s+set)\b"
+    # A classifier's correct predictions are the subject, not a verdict on the student.
+    r"|(?<!\bis the )(?<!'s the )\b(in)?correct\s+(class|label|prediction|classification)(e?s)?\b",
     re.I,
 )
 #: A plain "that's right" — what an answer that held may get, briefly.
