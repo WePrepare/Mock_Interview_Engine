@@ -17,6 +17,10 @@ from backend_M06_Mock_Interview_Engine import llm as llm_module
 from backend_M06_Mock_Interview_Engine.llm import (
     JOB_GUARD,
     JOB_INTERVIEWER,
+    JOB_NOTES,
+    JOB_NOTES_FALLBACK,
+    JOB_QBANK,
+    JOB_QBANK_FALLBACK,
     JOB_STRATEGIST,
     NullLLM,
     OpenAICompatLLM,
@@ -144,3 +148,21 @@ def test_a_used_up_day_is_not_asked_twice_and_is_passed_on(sent, monkeypatch):
             break
         llm_module.time.sleep(0.02)
     assert noted == [("asha", "day_limit")]
+
+
+def test_required_keeps_the_notes_off_the_platforms_other_provider(sent, monkeypatch):
+    """The notes ask the writing tier first. It is on NVIDIA, where only the platform has a key."""
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi_platform")
+    ask = dict(system="s", user="u", schema={"type": "object"})
+    client = OpenAICompatLLM()
+    with student_keys.acting_for("asha"):
+        assert client.structured(job=JOB_NOTES, **ask).ok
+        assert sent[-1][1] == "nvapi_platform"
+        monkeypatch.setenv("STUDENT_KEYS", "required")
+        del sent[:]
+        for first, fallback in ((JOB_NOTES, JOB_NOTES_FALLBACK), (JOB_QBANK, JOB_QBANK_FALLBACK)):
+            assert not client.structured(job=first, **ask).ok
+            assert client.structured(job=fallback, **ask).ok
+    assert [key for _, key in sent] == ["gsk_asha", "gsk_asha"]
+    # The platform's own work, with no student in it, keeps the platform's keys.
+    assert client.structured(job=JOB_NOTES, **ask).ok and sent[-1][1] == "nvapi_platform"
