@@ -42,6 +42,7 @@ def payload(
     duration_ms: int | None = None,
     silence_ms: int | None = None,
     words: list[dict] | None = None,
+    asr_confidence: float | None = None,
     cut_off: bool = False,
     question: str | None = None,
 ) -> dict:
@@ -61,6 +62,9 @@ def payload(
     # never as zero. A typed answer has neither.
     if silence_ms is not None:
         body["silence_ms"] = silence_ms
+    if spoken and asr_confidence is not None:
+        # How clearly it was heard: a low one is a microphone note, not coaching.
+        body["asr_confidence"] = asr_confidence
     if words:
         body["words"] = [
             {"word": w["word"], "start_ms": w["start_ms"], "end_ms": w["end_ms"]} for w in words
