@@ -59,7 +59,7 @@ const MODE_ICON: Record<string, string> = { practice: "sprout", mock: "timer", r
 const MODE_TAGLINE: Record<string, string> = {
   practice: "A good place to start",
   mock: "Feel the real round",
-  real_drive: "Job description required",
+  real_drive: "Best with a job description",
   final_boss: "Bring your best reasoning",
 };
 const PART_COLOURS = ["#c9f4c8", "#8dcba4", "#6eaa8a", "#dce6b5"];
@@ -654,7 +654,7 @@ export function MockHome() {
           <section className={`flex flex-col gap-3.5 ${divider}`} aria-label="Context">
             <StepHead n={num()} title="Give the panel context" note="Optional" />
             <p className="text-xs leading-[1.6] text-ink-soft">
-              The planning agent uses your JD or resume to tailor the time split and questions. Real drive requires a JD.
+              The planning agent uses your JD or resume to tailor the time split and questions. Real drive is closest to the day with a JD.
             </p>
             <div className="flex flex-col gap-[9px]">
               <label htmlFor="jd-text" className="text-[11px] leading-normal text-ink">Job description</label>
