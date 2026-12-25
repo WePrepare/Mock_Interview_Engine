@@ -55,7 +55,13 @@ def enforce_access(request: Request, db: Session = Depends(get_session)) -> Prin
         # tell a caller which ids exist.
         return str(row.candidate_id) if row is not None else None
 
-    return candidate_guard({"session_id": owner})(request)
+    try:
+        return candidate_guard({"session_id": owner})(request)
+    finally:
+        # Hand the connection back. Kept, it stays with the request until the last byte is
+        # sent: for a live stream that is the whole interview, and fifteen of them took every
+        # connection there is and stopped the service for everyone (25 Dec 2026 load test).
+        db.rollback()
 
 
 __all__ = ["enforce_access", "identity_headers", "require_candidate"]

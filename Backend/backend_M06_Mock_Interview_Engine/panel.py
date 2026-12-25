@@ -52,6 +52,7 @@ import hashlib
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 
 from .personas import Persona, personas
 
@@ -88,10 +89,20 @@ def words(*texts: str | Iterable[str]) -> frozenset[str]:
     for text in texts:
         items = [text] if isinstance(text, str) else list(text)
         for item in items:
-            for word in _WORD.findall(item.lower().replace("_", " ").replace(".", " ")):
-                if word not in _STOP and len(word) > 1:
-                    out.add(stem(word))
+            out |= _words_of(item)
     return frozenset(out)
+
+
+@lru_cache(maxsize=4096)
+def _words_of(text: str) -> frozenset[str]:
+    """One text's words. Kept, because seating a panel asks it of every
+    interviewer for every segment, and the interviewers never change: it was a
+    fifth of the processor time when many students set up at once (25 Dec 2026)."""
+    return frozenset(
+        stem(word)
+        for word in _WORD.findall(text.lower().replace("_", " ").replace(".", " "))
+        if word not in _STOP and len(word) > 1
+    )
 
 
 def persona_words(p: Persona) -> frozenset[str]:

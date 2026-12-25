@@ -14,7 +14,7 @@ import asyncio
 import json
 import logging
 import os
-import queue
+import time
 import uuid
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timedelta
@@ -116,14 +116,13 @@ RESUME_TAIL = 6
 #: A session shorter than this is not an interview; longer is not a session
 #: anyone finishes. The UI offers 15–60.
 MIN_MINUTES, MAX_MINUTES = 2, 90
-#: The stream is push-driven (`store.NOTIFY`); it waits this long on the broker
-#: for the next frame before doing anything else.
-SSE_WAIT_S = 0.2
-#: The safety net: how often it reads the log anyway, for events written by
-#: another process — and the first read, which replays what a reconnecting
-#: client missed. Deliberately slow, because a reader competing with the writer
-#: for SQLite's lock is what made the "live" preview arrive late.
-SSE_SWEEP_S = 2.0
+#: The stream is push-driven (`store.NOTIFY`): a token or an event reaches it at once, on the
+#: event loop. This is only how often it looks up to see whether the browser is still there.
+SSE_WAIT_S = 1.0
+#: The log is read again this often in case something wrote to it without telling this
+#: process. One process writes it today, so the read is a safety net, and every open
+#: interview pays for it.
+SSE_SWEEP_S = 10.0
 SSE_HEARTBEAT_S = 15.0
 
 
@@ -865,7 +864,7 @@ def question_bank(
     """Every question the student has answered in an interview, counted —
     and the file brought up to date behind the answer (`qbank.refresh`)."""
     candidate_id = _signed_in(principal)
-    built = qbank.current(db, candidate_id, name=name)
+    built = qbank.current(db, candidate_id, name=name, draw=False)
     background.add_task(qbank.refresh, candidate_id, factory=sessions, upstreams=upstreams)
     return QuestionBankOut.model_validate(built.summary())
 
@@ -1479,7 +1478,7 @@ def answer(
         raise _conflict(exc) from exc
     background.add_task(_deliver, session_id)
     # 2026-11-18: a question this answer closed joins the student's bank —
-    # the file is redrawn and its follow-ups written behind the interview.
+    # its follow-ups are written behind the interview, the file when opened.
     background.add_task(
         qbank.refresh, state.candidate_id, factory=sessions, upstreams=engine.upstreams
     )
@@ -1923,8 +1922,14 @@ async def session_events(
     id — they are a preview, and the `question.asked` that follows is the
     text of record.
     """
-    with sessions() as db:
-        _row_or_404(db, session_id)
+
+    def known() -> None:
+        with sessions() as db:
+            _row_or_404(db, session_id)
+
+    # In a thread, like every read below: waiting for a connection here would stop the
+    # requests that are about to give one back.
+    await asyncio.to_thread(known)
     header = request.headers.get("last-event-id")
     cursor = after if after is not None else int(header) if (header or "").isdigit() else 0
     tokens = broker.subscribe(session_id)
@@ -1975,11 +1980,10 @@ async def session_events(
                         return
                 # Wait on the broker rather than on the clock: a token or an
                 # event that this process just wrote arrives here at once.
-                try:
-                    message = await asyncio.to_thread(tokens.get, True, SSE_WAIT_S)
-                except queue.Empty:
-                    message = None
-                since_sweep += SSE_WAIT_S
+                began = time.monotonic()
+                message = await tokens.get(SSE_WAIT_S)
+                waited = time.monotonic() - began
+                since_sweep += waited
                 if message is None:
                     pass
                 elif "token" in message:
@@ -1994,7 +1998,7 @@ async def session_events(
                         if str(event.get("kind")) in ("session.ended", "session.aborted"):
                             yield frame("stream.closed", {})
                             return
-                idle = 0.0 if sent else idle + SSE_WAIT_S
+                idle = 0.0 if sent else idle + waited
                 if idle >= SSE_HEARTBEAT_S:
                     idle = 0.0
                     yield ": alive\n\n"

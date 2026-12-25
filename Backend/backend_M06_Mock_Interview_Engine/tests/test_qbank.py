@@ -565,10 +565,14 @@ def test_answering_in_an_interview_brings_the_file_up_to_date(client, db, monkey
     )
     assert response.status_code == 200
     pdf, meta = qbank._paths(candidate)
-    assert pdf.exists() and meta.exists(), "redrawn behind the end of the interview"
+    assert meta.exists(), "counted behind the end of the interview"
+    assert not pdf.exists(), "and drawn only when somebody opens it"
+    counted = qbank.current(db, candidate, draw=False)
     built = qbank.current(db, candidate)
     assert built.book.questions >= 1
-    assert built.pdf == pdf.read_bytes(), "and nothing has changed since"
+    assert built.pdf.startswith(b"%PDF") and built.pdf == pdf.read_bytes()
+    assert built.updated == counted.updated, "opening it is not a change"
+    assert qbank.current(db, candidate).pdf == built.pdf, "and nothing has changed since"
 
 
 def test_a_seed_row_reads_like_an_asked_question(db):

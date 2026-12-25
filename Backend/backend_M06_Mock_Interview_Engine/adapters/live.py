@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import time
 from typing import Any
 from uuid import UUID
 
@@ -194,9 +195,16 @@ class LiveMemory:
         return None
 
 
+#: A question approved or withdrawn in review shows in new plans within this.
+SERVES_TTL_S = 300.0
+#: Whom the bank is asked for when the answer is to hold for every student.
+NOBODY = UUID(int=0)
+
+
 class LiveQuestions:
     def __init__(self, base_url: str):
         self.http = JSONClient("M05", base_url)
+        self._serves: dict[tuple, tuple[float, bool]] = {}
 
     def select(self, request: dict[str, Any]) -> dict[str, Any] | None:
         response = self.http.post(
@@ -206,6 +214,32 @@ class LiveQuestions:
             headers=identity_headers(request["candidate_id"]),
         )
         return None if response.status == 409 else response.body
+
+    def serves(self, request: dict[str, Any]) -> bool:
+        """Whether the bank has anything for this round type in this much time.
+
+        Asked once per round type for every plan, and nearly always the same for everybody:
+        a student's level orders the items, it does not remove any. So what the bank has for
+        anybody is remembered. Two hundred students setting up together asked it a few
+        thousand times and waited half a minute for each other (25 Dec 2026 load test).
+
+        An item can also be written for one student alone. The remembered question is asked
+        for nobody in particular, so such an item never counts for somebody else, and when
+        the shared bank has nothing the student's own is still asked for, every time.
+        """
+        key = (
+            request.get("round_type"),
+            request.get("time_remaining_s"),
+            tuple(request.get("modality_allowed") or ()),
+            bool(request.get("allow_drafts")),
+        )
+        kept = self._serves.get(key)
+        now = time.monotonic()
+        if kept is None or now - kept[0] > SERVES_TTL_S:
+            shared = {k: v for k, v in request.items() if k != "theta_provisional"}
+            shared |= {"candidate_id": str(NOBODY), "session_id": str(NOBODY)}
+            kept = self._serves[key] = (now, self.select(shared) is not None)
+        return kept[1] or self.select(request) is not None
 
     def question(self, question_id: UUID) -> dict[str, Any]:
         # As a module: the key points and follow-ups the interviewer probes

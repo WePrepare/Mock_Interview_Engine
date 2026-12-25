@@ -114,6 +114,7 @@ def remember_name(db: Session, candidate_id: uuid.UUID, name: str) -> None:
 @dataclass
 class Current:
     book: Book
+    #: Empty when only the count was asked for (`current(..., draw=False)`).
     pdf: bytes
     updated: datetime
     fingerprint: str
@@ -132,34 +133,44 @@ class Current:
         }
 
 
-def current(db: Session, candidate_id: uuid.UUID, *, name: str | None = None) -> Current:
-    """The student's bank as it stands, drawn again only if it changed."""
+def current(
+    db: Session, candidate_id: uuid.UUID, *, name: str | None = None, draw: bool = True
+) -> Current:
+    """The student's bank as it stands, drawn again only if it changed.
+
+    With `draw=False` the file is left for whoever opens it: the count and the
+    time it last changed are all that is worked out. It used to be drawn behind
+    every answer of every interview, which was an eighth of this service's
+    processor time under load (25 Dec 2026), for a file few of them open."""
     if name:
         remember_name(db, candidate_id, name)
     book = build(db, candidate_id, name=name_of(db, candidate_id))
     fingerprint = book.fingerprint()
     pdf_path, meta_path = _paths(candidate_id)
+    updated: datetime | None = None
     with _lock(candidate_id):
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
-            if meta.get("fingerprint") == fingerprint and pdf_path.exists():
-                return Current(
-                    book,
-                    pdf_path.read_bytes(),
-                    datetime.fromisoformat(meta["updated"]),
-                    fingerprint,
-                )
+            if meta.get("fingerprint") == fingerprint:
+                updated = datetime.fromisoformat(meta["updated"])
+                if not draw:
+                    return Current(book, b"", updated, fingerprint)
+                if meta.get("drawn", True) and pdf_path.exists():
+                    return Current(book, pdf_path.read_bytes(), updated, fingerprint)
         except (OSError, ValueError, KeyError):
             log.info("M06: question bank of %s unreadable on disk; drawing it again", candidate_id)
-        updated = datetime.now().astimezone()
-        pdf = drawing.render(book, updated=updated)
+        updated = updated or datetime.now().astimezone()
+        pdf = drawing.render(book, updated=updated) if draw else b""
         try:
             pdf_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = pdf_path.with_suffix(".tmp")
-            tmp.write_bytes(pdf)
-            os.replace(tmp, pdf_path)
+            if draw:
+                tmp = pdf_path.with_suffix(".tmp")
+                tmp.write_bytes(pdf)
+                os.replace(tmp, pdf_path)
             meta_path.write_text(
-                json.dumps({"fingerprint": fingerprint, "updated": updated.isoformat()}),
+                json.dumps(
+                    {"fingerprint": fingerprint, "updated": updated.isoformat(), "drawn": draw}
+                ),
                 encoding="utf-8",
             )
         except OSError:
@@ -276,7 +287,6 @@ def write_answers(
     *,
     budget: int | None = None,
     sleep: Callable[[float], None] = time.sleep,
-    redraw_every: int = 5,
 ) -> int:
     """Write what is missing, one question at a time. How many were tried."""
     from ..llm import JOB_QBANK, JOB_QBANK_FALLBACK  # noqa: PLC0415
@@ -352,8 +362,6 @@ def write_answers(
         db.add(row)
         db.commit()
         tried += 1
-        if redraw_every and tried % redraw_every == 0:
-            current(db, candidate_id)
         used = sum(
             (c.tokens_in or 0) + (c.tokens_out or 0) for c in calls if c.tier == "generation"
         )
@@ -375,7 +383,8 @@ def refresh(
     budget: int | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    """Bring one student's bank up to date: look up, redraw, write, redraw.
+    """Bring one student's bank up to date: look up what is missing, write what
+    is missing. The file itself is drawn when it is opened.
     A background task; never raises, and one run per student at a time."""
     key = str(candidate_id)
     with _running_lock:
@@ -391,11 +400,11 @@ def refresh(
             asked, found = prepare(db, candidate_id)
             if look_up(db, asked, found, upstreams):
                 asked, found = prepare(db, candidate_id)
-            current(db, candidate_id)
+            current(db, candidate_id, draw=False)
             model = llm or get_llm()
             if model.available:
                 if write_answers(db, candidate_id, asked, model, budget=budget, sleep=sleep):
-                    current(db, candidate_id)
+                    current(db, candidate_id, draw=False)
     except Exception:  # noqa: BLE001 — a background task; the bank stands without it
         log.exception("M06: question bank refresh failed for %s", candidate_id)
     finally:
