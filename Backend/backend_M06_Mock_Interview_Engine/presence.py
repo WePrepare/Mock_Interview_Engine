@@ -197,7 +197,7 @@ def suggestion(state: SessionState) -> str | None:
     if count <= SUGGEST_AFTER or state.is_final:
         return None
     way_out = (
-        "end here" if state.flags.pause_used else "pause once, for up to five minutes, or end here"
+        "end here" if state.flags.pause_used else "pause for up to five minutes, or end here"
     )
     return (
         f"Your connection has dropped {count} times. If it keeps happening, you can "

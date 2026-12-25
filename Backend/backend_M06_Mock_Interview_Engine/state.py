@@ -86,6 +86,10 @@ class SessionState(BaseModel):
     goal_config_id: str | None = None
     #: M04's pinned summary text (AC-4.13). The interviewer's cached prefix.
     profile_prefix: str = ""
+    #: Concepts M04 wants answered again, most urgent first, as they stood at the start.
+    retest_concepts: list[str] = Field(default_factory=list)
+    #: M05 has given this interview its one harder question (`stretch`).
+    stretch_asked: bool = False
 
     plan: InterviewPlan | None = None
     current_segment: int = 0
@@ -348,6 +352,7 @@ def _started(s: SessionState, p: dict, at: datetime) -> None:
     s.started_at = at
     s.live_since = at
     s.profile_prefix = p.get("profile_prefix", "")
+    s.retest_concepts = [str(c) for c in p.get("retest_concepts") or []]
 
 
 def _persona_at(s: SessionState, segment_index: int) -> str | None:
@@ -374,6 +379,8 @@ def _question_asked(s: SessionState, p: dict, at: datetime) -> None:
         # FR-6.21: the closing asks, but it asks the student to ask. It is not
         # a question of ours, and it does not count as one.
         s.closing_asked += 1
+    if p.get("selection_reason") == "stretch":
+        s.stretch_asked = True
     if p.get("new_question", move is None) and not closing:
         # A fresh question opens a fresh ladder; a rung or a clarify continues
         # the one already open.

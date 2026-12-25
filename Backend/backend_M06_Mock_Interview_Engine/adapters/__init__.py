@@ -87,6 +87,12 @@ def live_upstreams() -> Upstreams:
         dep = registry.get(module)
         return dep.base_url if dep is not None else ""
 
+    m08 = LiveSystemDesign(url("M08"))
+
+    def is_available(module: str) -> bool:
+        # Healthy is not enough for the canvas: it opens a room only for a caller with its key.
+        return registry.is_available(module) and (module != "M08" or m08.has_key)
+
     return Upstreams(
         m01=LiveResumes(url("M01")),
         m02=LiveCoveragePlanner(url("M02")),
@@ -94,8 +100,8 @@ def live_upstreams() -> Upstreams:
         m05=LiveQuestions(url("M05")),
         m13=LiveEvaluator(url("M13")),
         m22=LiveGoals(url("M22")),
-        m08=LiveSystemDesign(url("M08")),
-        is_available=registry.is_available,
+        m08=m08,
+        is_available=is_available,
         on_missing=on_missing_sentence,
     )
 

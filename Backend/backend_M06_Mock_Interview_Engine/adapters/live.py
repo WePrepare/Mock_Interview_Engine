@@ -226,7 +226,10 @@ class LiveQuestions:
         An item can also be written for one student alone. The remembered question is asked
         for nobody in particular, so such an item never counts for somebody else, and when
         the shared bank has nothing the student's own is still asked for, every time.
+
+        `preview`: nothing is asked of anybody here, so M05 must not count it as a use.
         """
+        request = {**request, "preview": True}
         key = (
             request.get("round_type"),
             request.get("time_remaining_s"),
@@ -413,6 +416,9 @@ class LiveSystemDesign:
 
     def __init__(self, base_url: str):
         token = os.environ.get("M08_INTERVIEWER_TOKEN", "")
+        #: Without the key M08 refuses every interviewer route, so no room can be opened:
+        #: `live_upstreams` then counts M08 as away, and no design round is planned.
+        self.has_key = bool(token)
         auth = {"Authorization": f"Bearer {token}"} if token else {}
         self.http = JSONClient("M08", base_url, headers=auth)
         self.level = int(os.environ.get("M08_DESIGN_LEVEL") or self.DEFAULT_LEVEL)
@@ -441,3 +447,7 @@ class LiveSystemDesign:
             # Scoring can call M08's grader; a turn's budget is not enough for it.
             timeout_s=30.0 if score else None,
         ).body
+
+    def erase_candidate(self, candidate_id: str) -> int:
+        body = self.http.request("DELETE", f"/api/agent/candidates/{candidate_id}").body
+        return int(body["deleted"]["sessions"])

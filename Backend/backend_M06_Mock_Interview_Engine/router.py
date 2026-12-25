@@ -84,6 +84,7 @@ from .engine import (
     welcome_line,
 )
 from .erase import erase as erase_candidate_data
+from .erase import had_a_design_round
 from .llm import get_llm
 from .models import InterviewSession, LLMCall, SavedQuestion, SessionEvent
 from .modes import MODES, mode_config
@@ -821,11 +822,28 @@ def erase_candidate(
     candidate_id: uuid.UUID,
     principal: Principal | None = Depends(enforce_access),
     db: Session = Depends(get_session),
+    upstreams: Upstreams = Depends(get_upstreams),
 ) -> dict:
     """Settings' "Delete everything", M06's part: every interview, answer, note and library
-    entry held on this student, and their question-bank file. The student or an admin only."""
+    entry held on this student, and their question-bank file. The student or an admin only.
+
+    The rooms M06 opened for them on the design canvas (M08) go too, and first: these rows are
+    how M06 knows there were any, so a canvas that is away means "try again", not half done."""
     require_candidate(principal, candidate_id)
+    rooms = 0
+    if had_a_design_round(db, candidate_id):
+        try:
+            rooms = upstreams.m08.erase_candidate(str(candidate_id))
+        except UpstreamUnavailable as exc:
+            log.warning("M06: the design rooms of a student could not be erased: %s", exc)
+            raise HTTPException(
+                status_code=503,
+                detail="The design canvas can't be reached, so nothing was deleted here yet. "
+                "Try again in a little while.",
+            ) from exc
     removed = erase_candidate_data(db, candidate_id)
+    if rooms:
+        removed["design_rooms"] = rooms
     return {"module": "M06", "candidate_id": str(candidate_id), "deleted": removed}
 
 
@@ -1734,7 +1752,9 @@ def transcript(session_id: uuid.UUID, db: Session = Depends(get_session)) -> lis
 
 #: The goal line per finished session (2026-11-22): the notes page polls
 #: while write-ups are pending, and M22's Goal Context is not free to compute.
+#: The oldest go first past `_GOAL_LINES_KEPT`; a line lost is worked out again.
 _GOAL_LINES: dict[uuid.UUID, str | None] = {}
+_GOAL_LINES_KEPT = 2000
 
 
 def _goal_line(
@@ -1747,10 +1767,15 @@ def _goal_line(
         try:
             context = upstreams.m22.context(candidate_id) if upstreams.m22 is not None else None
         except Exception:  # noqa: BLE001 - M22 away is no line, never an error
-            context = None
+            # Not kept: until 2026-12-25 a goal service that was away for one second cost
+            # this interview its line until the next restart.
+            return None
         asked = [(q.concept_id or "", q.topic or "") for q in built.questions if q.concept_id]
-        _GOAL_LINES[session_id] = report_module.goal_line(context, asked, utcnow().date())
-    return _GOAL_LINES[session_id]
+        while len(_GOAL_LINES) >= _GOAL_LINES_KEPT:
+            _GOAL_LINES.pop(next(iter(_GOAL_LINES)), None)
+        line = _GOAL_LINES[session_id] = report_module.goal_line(context, asked, utcnow().date())
+        return line
+    return _GOAL_LINES.get(session_id)
 
 
 #: M04's name per concept. The ontology is the same for everyone and changes
