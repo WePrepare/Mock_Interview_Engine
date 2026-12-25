@@ -58,6 +58,7 @@ from ai_core.outbox import (
 )
 from ai_core.outbox import requeue as requeue_rows
 from ai_core.timeutil import utcnow
+from sqlalchemy import and_, func, or_
 from sqlmodel import Session, select
 
 from .adapters import Upstreams, UpstreamUnavailable
@@ -846,15 +847,26 @@ def void_evaluations(db: Session, session_id: uuid.UUID, reason: str) -> int:
 def sessions_owing(db: Session, *, limit: int) -> list[uuid.UUID]:
     """Sessions with a row that is due — what the sweeper works through.
 
-    Oldest row first, so a session that has been waiting longest is retried
-    first and a busy session cannot starve a finished one.
+    Least tried first, then longest waiting. By age alone (until 2026-12-25)
+    a session that cannot be delivered kept its place at the front of every
+    sweep: five answers from one student whose AI key had run out, and no
+    other student's interview was retried at all. Tried and refused, a
+    session now goes behind those not yet tried, and the refused take turns.
     """
-    seen: list[uuid.UUID] = []
+    now = utcnow()
+    stale = now - timedelta(seconds=POLICY.stale_claim_s)
+    tried: dict[uuid.UUID, int] = {}
+    since: dict[uuid.UUID, datetime] = {}
     for model in MODELS:
-        for row in due(db, model, policy=POLICY, limit=limit):
-            if row.session_id not in seen:
-                seen.append(row.session_id)
-    return seen[:limit]
+        owed = or_(model.state == PENDING, and_(model.state == SENDING, model.claimed_at < stale))
+        for session_id, attempts, oldest in db.exec(
+            select(model.session_id, func.sum(model.attempts), func.min(model.created_at))
+            .where(owed)
+            .group_by(model.session_id)
+        ).all():
+            tried[session_id] = tried.get(session_id, 0) + int(attempts or 0)
+            since[session_id] = min(since.get(session_id, oldest), oldest)
+    return sorted(tried, key=lambda s: (tried[s], since[s]))[:limit]
 
 
 def status(db: Session, session_id: uuid.UUID | None = None) -> dict:

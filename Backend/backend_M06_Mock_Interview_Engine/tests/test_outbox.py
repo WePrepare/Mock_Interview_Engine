@@ -586,6 +586,33 @@ def test_the_sweeper_leaves_a_held_row_alone(engine_db):
     assert outbox.sessions_owing(db, limit=5) == []
 
 
+def test_an_interview_that_cannot_be_delivered_does_not_hold_up_the_others(engine_db):
+    """Oldest first put one student's undeliverable answers at the front of every sweep, and
+    nobody else's were retried while they waited (found 2026-12-25)."""
+    db, _ = engine_db
+    stuck, waiting = uuid.uuid4(), uuid.uuid4()
+
+    def owe(session_id, attempts=0):
+        db.add(
+            EvaluationOutbox(
+                session_id=session_id, turn_id=uuid.uuid4(), payload={}, attempts=attempts
+            )
+        )
+        db.commit()
+
+    for _ in range(sweeper.SESSIONS_PER_SWEEP + 1):  # older, and more than one sweep reads
+        owe(stuck)
+    owe(waiting)
+    assert set(outbox.sessions_owing(db, limit=5)) == {stuck, waiting}
+
+    # Tried and refused once, it waits behind the one that has not been tried.
+    row = db.exec(select(EvaluationOutbox).where(EvaluationOutbox.session_id == stuck)).first()
+    row.attempts = 1
+    db.commit()
+    assert outbox.sessions_owing(db, limit=1) == [waiting]
+    assert outbox.sessions_owing(db, limit=5) == [waiting, stuck]  # behind, never dropped
+
+
 def test_requeue_over_http_is_for_staff(client, as_student):
     from .conftest import admin
 
