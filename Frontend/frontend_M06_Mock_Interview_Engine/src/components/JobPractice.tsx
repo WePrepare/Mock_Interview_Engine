@@ -22,7 +22,8 @@ import type { JobRound } from "../types";
 import { PageIntro } from "../ui/PageIntro";
 import { StartError } from "./StartError";
 
-const START = "h-9 shrink-0 rounded-lg px-4 text-sm font-semibold disabled:opacity-50";
+// One width for "Start" and "Practise again", so the counts beside them stand in one column.
+const START = "h-9 w-36 shrink-0 rounded-lg px-4 text-sm font-semibold disabled:opacity-50";
 
 function RoundRow({
   round,
@@ -90,7 +91,7 @@ function OtherRow({ item }: { item: OtherPractice }) {
         </Link>
         <p className="mt-0.5 text-sm text-ink-soft">{item.about}</p>
       </div>
-      <p className={`w-52 text-sm ${item.done ? "text-ink" : "text-ink-faint"}`}>
+      <p className={`w-52 text-sm sm:mr-44 ${item.done ? "text-ink" : "text-ink-faint"}`}>
         {item.done === null ? "" : practisedLine(item.done)}
       </p>
     </li>
