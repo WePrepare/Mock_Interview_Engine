@@ -991,7 +991,9 @@ class Engine:
             wanted = budget + spare - (1 if again else 0)
             written = self._written(row, state, chosen, wanted, before)
             theme = written.theme
-            plan = planner.for_round(inputs, chosen, rounds.title_of(chosen, theme), budget)
+            plan = planner.for_round(
+                inputs, chosen, rounds.title_of(chosen, theme), budget, people=written.people
+            )
             questions = rounds.lay_out(chosen, written.items, plan.panel, budget, again)
             plan.segments[0].question_budget = min(budget, len(questions))
             store.record(
@@ -999,10 +1001,21 @@ class Engine:
                 row,
                 "round.written",
                 step="round",
-                payload={"round": chosen.id, "theme": theme, "questions": questions},
+                payload={
+                    "round": chosen.id,
+                    "theme": theme,
+                    "questions": questions,
+                    "people": written.people,
+                },
             )
         else:
-            plan = planner.for_round(inputs, chosen, chosen.title, min(budget, len(questions)))
+            plan = planner.for_round(
+                inputs,
+                chosen,
+                chosen.title,
+                min(budget, len(questions)),
+                people=state.round_people,
+            )
         store.record(
             self.db, row, "plan.set", step="plan", payload={"plan": plan.model_dump(mode="json")}
         )

@@ -38,7 +38,7 @@ from .llm import JOB_FRESH, JOB_ROUND, LLM, LLMResult, limited_for
 from .memory import DIFFICULT, question_key
 from .models import InterviewSession, QuestionAttempt, SessionEvent
 
-PROMPT_VERSION = "round-4"
+PROMPT_VERSION = "round-5"
 #: Who speaks in a group discussion (`Item.playing`).
 IN_GROUP = "another student in this group discussion, with a view of your own"
 #: What `InterviewSession.source_module` says for one of these: the posting is M02's.
@@ -123,10 +123,7 @@ ROUNDS: dict[str, Round] = {
                 "candidate, in their own words: a doubt, an objection, a harder request. Each "
                 "`follow_up` is that person speaking too, never a question the candidate would ask "
                 "them. `points` say how a good answer treats this person: what it notices, asks, "
-                "admits or agrees as a next step, and that it promises nothing. The candidate is new "
-                "and knows only the POSTING. So where this person asks about a price, a discount, a "
-                "payment plan, a course's contents, a result, a policy or a success story, the point "
-                "is 'Says they will find out, and by when', never that they give it. The last "
+                "admits or agrees as a next step, and that it promises nothing. The last "
                 "question steps out of the part and asks what the candidate would do differently "
                 "next time."
             ),
@@ -190,10 +187,10 @@ ROUNDS: dict[str, Round] = {
 
 SYSTEM = """You write the questions for one practice round for a student in India who is preparing for one particular job. An interviewer will say your questions out loud, one at a time.
 
-Return `theme` (empty unless the round asks for one) and `questions`, exactly as many as asked for, in the order to ask them. For each question:
+Return `work`: "people" when most of what this job does is deal with people (selling, hiring, supporting, teaching, coordinating), "technical" when it is building, analysing or maintaining things. Then `theme` (empty unless the round asks for one) and `questions`, exactly as many as asked for, in the order to ask them. For each question:
 - "topic": what it is about, two to five plain words.
 - "ask": what the interviewer says. ONE thing asked, not two joined by "and", in short plain sentences a person would say aloud, at most 45 words (70 when it sets a scene). End with the question itself.
-- "points": three short statements of what a good answer FROM THE CANDIDATE does, particular to this question. What to do, say, weigh or show; never a fact the candidate would have to know.
+- "points": three short statements of what a good answer FROM THE CANDIDATE does, particular to this question. What to do, say, weigh or show; never a fact the candidate would have to know. They are new and know only the POSTING: where the question touches a price, a discount, a payment plan, a course's contents, a result, a policy or a success story it does not give, the point is "Says they will find out, and by when", never that they give or explain it.
 - "follow_up": one short thing to ask after their answer. It must make sense whatever they said, and end with a question mark.
 - "hint": one sentence that helps someone who is stuck, without giving the answer.
 - "bank": 0 for a question of your own. When one of the BANK QUESTIONS, if any are given, is what you would naturally ask at that point for this job, put its number here and copy it into "ask": it is then asked exactly as it stands. Do not use one just because it is there.
@@ -231,13 +228,22 @@ _QUESTION = {
         "bank": {"type": "integer"},
     },
 }
-SCHEMA: dict[str, Any] = {
+ONE_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
     "required": ["theme", "questions"],
     "properties": {
         "theme": {"type": "string"},
         "questions": {"type": "array", "items": _QUESTION},
+    },
+}
+
+SCHEMA: dict[str, Any] = {
+    **ONE_SCHEMA,
+    "required": ["work", *ONE_SCHEMA["required"]],
+    "properties": {
+        "work": {"type": "string", "enum": ["people", "technical"]},
+        **ONE_SCHEMA["properties"],
     },
 }
 
@@ -343,6 +349,9 @@ class Written:
     theme: str
     items: list[Item]
     calls: list[LLMResult]
+    #: The job is mostly about people, so whoever asks should be someone who works with people,
+    #: and a follow-up asks about what the student did or would say, never the theory under it.
+    people: bool = False
 
 
 def _someone(theme: str) -> str:
@@ -383,7 +392,7 @@ def write(
     before = list(before)
     #: Each kept question and, for one of the bank's, the item it is.
     kept: list[tuple[str, Item]] = []
-    theme, calls = "", []
+    theme, calls, people = "", [], False
     for _ in range(2):
         missing = count - len(kept)
         parts = [
@@ -407,6 +416,7 @@ def write(
         if not result.ok:
             break
         data = result.data or {}
+        people = data.get("work") == "people"
         fresh = [q for q in data.get("questions") or [] if isinstance(q, dict)]
         if chosen.scene:
             # One conversation: half of one joined to half of another is neither.
@@ -438,7 +448,7 @@ def write(
     if chosen.scene and len(kept) <= count:
         # The last line steps out of the scene: what they would do differently, or the summing up.
         items[-1] = replace(items[-1], playing="")
-    return Written(theme[:90], items, calls)
+    return Written(theme[:90], items, calls, people)
 
 
 def _why(last: LLMResult | None) -> str:
@@ -461,7 +471,7 @@ def another(llm: LLM, item: Item, before: list[str]) -> tuple[Item | None, LLMRe
     old = item.full_stem or item.stem
     user = f"TOPIC: {item.label or item.concept_id.split(':')[-1].replace('_', ' ')}\n"
     user += f"THE OLD QUESTION: {old}\n\n{_asked_block([old, *before])}"
-    result = llm.structured(job=JOB_FRESH, system=ONE_SYSTEM, user=user, schema=SCHEMA)
+    result = llm.structured(job=JOB_FRESH, system=ONE_SYSTEM, user=user, schema=ONE_SCHEMA)
     result.prompt_version = PROMPT_VERSION
     for raw in ((result.data or {}).get("questions") or [])[:1] if result.ok else []:
         if isinstance(raw, dict) and usable(raw, [old, *before]):

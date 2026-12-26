@@ -390,19 +390,20 @@ def assemble(inputs: PlanInputs) -> InterviewPlan:
 
 
 def for_round(
-    inputs: PlanInputs, chosen: Round, title: str, questions: int
+    inputs: PlanInputs, chosen: Round, title: str, questions: int, *, people: bool = False
 ) -> InterviewPlan:
     """A round written from the posting (2026-12-26): its questions, then the
     closing. No warm-up: an HR round opens on "introduce yourself", and a role
-    play or a discussion opens on its own scene."""
+    play or a discussion opens on its own scene. In a job about `people` every round is run by
+    someone who works with people: a backend developer led one on calling students (26 Dec)."""
     _warmup, closing = reserved_minutes(inputs.requested_minutes)
     mode = mode_config(inputs.mode)
     segments = [
         PlannedSegment(
             index=0,
-            kind=chosen.kind,
+            kind="behavioural" if people else chosen.kind,
             title=title,
-            persona_id=mode.persona_for(chosen.kind),
+            persona_id=mode.persona_for("behavioural" if people else chosen.kind),
             minutes=round(inputs.requested_minutes - closing, 1),
             question_budget=questions,
             source="written",
