@@ -539,7 +539,7 @@ export interface SessionReport {
   /** 2026-10-22: the interview in a few lines, built from the questions. */
   summary?: ReportSummary;
   /** 2026-10-24: where the written explanations are — `pending` means ask again. */
-  writeups?: "none" | "pending" | "ready" | "partial";
+  writeups?: "none" | "pending" | "ready" | "partial" | "waiting";
   /** 2026-11-22: this interview against the student's goal (M22), worked
    *  out by code: open topics it asked about, and the days left. */
   goal_line?: string | null;

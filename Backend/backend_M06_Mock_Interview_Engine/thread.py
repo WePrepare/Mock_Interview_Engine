@@ -97,6 +97,23 @@ def is_repeat(answer: str, earlier: list[str]) -> bool:
     return False
 
 
+#: "I think I said that already." What follows it is still judged; this only says
+#: the student heard the follow-up as a question they had answered.
+_SAID_ALREADY = re.compile(
+    r"\bi(?:'ve| have)?\s+(?:just|already)\s+"
+    r"(?:said|told|answered|explained|mentioned|covered|gave)\b"
+    r"|\bi\s+(?:said|told|answered|explained|mentioned|covered)\s+"
+    r"(?:(?:that|this|it|you|so)\s+)*(?:already|before|earlier|just now)\b"
+    r"|\balready\s+(?:said|answered|explained|mentioned|covered)\s+(?:that|this|it)\b"
+    r"|\b(?:same as|as)\s+i\s+(?:just\s+)?(?:said|mentioned|explained)\b",
+    re.I,
+)
+
+
+def said_already(answer: str) -> bool:
+    return bool(_SAID_ALREADY.search(answer))
+
+
 def cut_off(turn: TurnView | None) -> bool:
     """The answer was cut off: the room said so, or it stops mid-sentence."""
     if turn is None or turn.role != "candidate":
@@ -151,6 +168,8 @@ def context(state: SessionState, item: Item, answer: str) -> Context:
         topic_level=topic.level if topic is not None else 0,
         repeated_answer=is_repeat(answer, earlier_answers_here(state)),
         cut_off=cut_off(last),
+        said_already=said_already(answer),
+        still_missing=ladder.still_missing if ladder else None,
         seen_misconceptions=tuple(topic.misconceptions) if topic is not None else (),
         key_points={kp.id: kp.statement for kp in item.key_points},
         required=frozenset(kp.id for kp in item.key_points if kp.required),
@@ -182,6 +201,7 @@ __all__ = [
     "is_repeat",
     "parts_left",
     "recent_openers",
+    "said_already",
     "thread_before_answer",
     "thread_turns",
 ]

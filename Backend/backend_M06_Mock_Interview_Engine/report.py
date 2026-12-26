@@ -25,9 +25,11 @@ from .contracts import (
     DRAFT_NOT_SCORED,
     JUDGED_CATEGORIES,
     MISCONCEIVED,
+    REACHING,
     SCORED_BY_M13,
     SessionStatus,
 )
+from .contracts import still_missing as _still_missing
 from .items import expected_statements, shorten
 from .models import SessionEvent
 from .modes import mode_config
@@ -534,13 +536,26 @@ def _status(
         if outcome == "silence":
             return "unanswered", "Not answered", "There was no answer, so the interview moved on."
         return "not_reached", "Not reached", "The interview ended before you answered this."
-    if outcome == "unjudged":
-        return (
-            "not_judged",
-            "Not judged",
-            "The answer checker was unavailable, so this answer was not judged.",
-        )
     judged = [c for c in categories if c in _BY_CATEGORY]
+    if outcome == "unjudged":
+        if not judged:
+            return (
+                "not_judged",
+                "Not judged",
+                "The answer checker was unavailable, so this answer was not judged.",
+            )
+        # Only the last reply went unchecked: what was judged before it still
+        # stands (26 Dec 2026: two right answers were lost to one busy minute).
+        held = judged[-1] in ("correct", "correct_incomplete")
+        status, label, detail = _judged_status(question, judged, "held" if held else "", missed)
+        return status, label, f"{detail} Your last reply on it could not be checked."
+    return _judged_status(question, judged, outcome, missed)
+
+
+def _judged_status(
+    question: QuestionReport, judged: list[str], outcome: str, missed: list[str] | None
+) -> tuple[str, str, str]:
+    """`_status`, for a question with an answer the interview read."""
     if outcome in ("held", "ceiling"):
         if judged and judged[-1] == "correct_incomplete" and missed:
             return (
@@ -607,19 +622,6 @@ def _incorrect(judged: list[str], detail: str) -> tuple[str, str, str]:
         "Incorrect in a follow-up",
         f"Your first answer held up, but a follow-up did not. {detail}",
     )
-
-
-def _still_missing(before: list[str] | None, now: list[str]) -> list[str]:
-    """What no answer so far has reached: this answer's misses, less any an
-    earlier answer reached."""
-    return now if before is None else [k for k in before if k in now]
-
-
-#: Answers that engaged the content, so what they did not miss they reached. A
-#: wrong one, a vague one, a remark, an "I don't know" reaches nothing whatever
-#: its list of misses says — and an incomplete one whose list is empty says
-#: nothing about which points it reached (live, 2026-10-29: twice).
-REACHING = frozenset({"correct", "correct_incomplete", "partial"})
 
 
 def _checklist_missed(

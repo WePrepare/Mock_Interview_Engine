@@ -432,6 +432,10 @@ class ProbeLadderState(BaseModel):
     corrected: str | None = None
     #: Key points the last judged answer had not reached.
     missing: list[str] = Field(default_factory=list)
+    #: Key points NO answer to this question has reached yet; None before one
+    #: engaged the content. A follow-up's answer is judged on the follow-up, so
+    #: its own list names points the first answer already made (26 Dec 2026).
+    still_missing: list[str] | None = None
     #: The misconception left standing when the question closed, if any.
     misconception: str | None = None
     #: How the question was left: `held`, `gap:<kind>`, `unsupported`, …
@@ -551,6 +555,19 @@ JUDGED_CATEGORIES = frozenset(
 #: a misconception. A vague answer or an "I don't know" shows a gap: a live
 #: run's notes read "revisit the idea behind this: no mechanism" (2026-10-23).
 MISCONCEIVED = frozenset({"incorrect", "partial", "contradiction"})
+
+
+#: Answers that engaged the content, so what they did not miss they reached. A
+#: wrong one, a vague one, a remark, an "I don't know" reaches nothing whatever
+#: its list of misses says — and an incomplete one whose list is empty says
+#: nothing about which points it reached (live, 2026-10-29: twice).
+REACHING = frozenset({"correct", "correct_incomplete", "partial"})
+
+
+def still_missing(before: list[str] | None, now: list[str]) -> list[str]:
+    """What no answer so far has reached: this answer's misses, less any an
+    earlier answer reached."""
+    return now if before is None else [k for k in before if k in now]
 
 
 def category_of(verdict: StrategistVerdict) -> str | None:

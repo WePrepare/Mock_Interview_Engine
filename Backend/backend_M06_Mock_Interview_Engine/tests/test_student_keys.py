@@ -129,10 +129,10 @@ def test_a_platform_with_no_key_still_serves_students_who_bring_one(sent, monkey
 
 def test_a_used_up_day_is_not_asked_twice_and_is_passed_on(sent, monkeypatch):
     noted: list[tuple[str, str]] = []
-    tries: list[int] = []
+    tries: list[str] = []
 
     def refuse(request, timeout):
-        tries.append(1)
+        tries.append(json.loads(request.data)["model"])
         detail = b"Rate limit reached on requests per day (RPD): Limit 100, Used 100"
         raise urllib.error.HTTPError(request.full_url, 429, "x", {}, io.BytesIO(detail))
 
@@ -142,7 +142,8 @@ def test_a_used_up_day_is_not_asked_twice_and_is_passed_on(sent, monkeypatch):
         result = OpenAICompatLLM().structured(
             job=JOB_STRATEGIST, system="s", user="u", schema={"type": "object"}
         )
-    assert not result.ok and len(tries) == 1
+    # Each model has a day of its own: the other is asked once, neither twice.
+    assert not result.ok and len(tries) == len(set(tries)) == 2
     for _ in range(50):
         if noted:
             break

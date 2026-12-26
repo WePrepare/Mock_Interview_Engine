@@ -94,6 +94,10 @@ class JobSpec:
     temperature: float = 0.3
     #: Off every request path (`_BACKGROUND_CALLS`).
     background: bool = False
+    #: The tier asked instead when this one's model says it has had enough for now.
+    #: Each model has its own allowance on a key, and a student has one key: 8,000
+    #: tokens a minute, and judging one answer takes 2,300 of them (26 Dec 2026).
+    on_limit: str | None = None
 
 
 #: Tier per master plan §26.2, mapped onto the tiers `ai_core.models` actually
@@ -107,6 +111,7 @@ JOBS: dict[str, JobSpec] = {
         max_tokens=1500,
         timeout_s=float(os.getenv("M06_STRATEGIST_TIMEOUT", "4")),
         temperature=0.0,
+        on_limit="generation",
     ),
     JOB_INTERVIEWER: JobSpec(
         tier="generation",
@@ -115,6 +120,7 @@ JOBS: dict[str, JobSpec] = {
         max_tokens=1200,
         timeout_s=float(os.getenv("M06_INTERVIEWER_TIMEOUT", "6")),
         temperature=0.5,
+        on_limit="classification",
     ),
     JOB_SUMMARY: JobSpec(
         tier="extraction",
@@ -132,6 +138,7 @@ JOBS: dict[str, JobSpec] = {
         # `/upcoming` usually makes it while the student answers the last one.
         timeout_s=float(os.getenv("M06_DECOMPOSE_TIMEOUT", "5")),
         temperature=0.0,
+        on_limit="generation",
     ),
     JOB_GUARD: JobSpec(
         tier="guard",
@@ -212,6 +219,29 @@ def route_for(spec: JobSpec) -> Route:
         # question bank go to their generation-tier job, on the student's key.
         return replace(route, keys=[], unusable=f"students bring no {provider} key")
     return route
+
+
+#: "Please try again in 1.057499999s", "…in 14m24s", "…in 1h2m3.5s".
+_TRY_AGAIN = re.compile(
+    r"try again in\s+(?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)(ms|s))?", re.I
+)
+#: When a refusal for asking too much names no time: a minute's allowance.
+LIMIT_WAIT_S = 60.0
+#: A wait this short is waited out in a turn; a longer one goes to `on_limit`.
+SHORT_WAIT_S = 1.2
+
+
+def limited_for(reason: str | None) -> float | None:
+    """Seconds until the model takes calls on this key again, when that is why it
+    refused; None for any other failure."""
+    if not (reason or "").startswith("HTTP 429"):
+        return None
+    found = _TRY_AGAIN.search(reason or "")
+    if found is None or not any(found.groups()[:3]):
+        return LIMIT_WAIT_S
+    hours, minutes, seconds, unit = found.groups()
+    wait = float(seconds or 0) / (1000 if unit and unit.lower() == "ms" else 1)
+    return wait + 60 * int(minutes or 0) + 3600 * int(hours or 0)
 
 
 def json_object(content: str) -> Any:
@@ -423,6 +453,9 @@ class OpenAICompatLLM:
                         body.pop(culprit, None)
                         log.info("M06: %s refuses %s; dropped", route.model, culprit)
                         continue
+                if exc.code == 429 and len(route.keys) == 1:
+                    # No next key to take: the caller waits, or asks another model.
+                    return None, f"HTTP {exc.code}: {detail}"
                 if (exc.code == 429 or exc.code >= 500) and transient_retries == 0:
                     # A 429 is usually this key's minute, so the retry takes the next key.
                     transient_retries += 1
@@ -435,8 +468,44 @@ class OpenAICompatLLM:
                 return None, f"{type(exc).__name__}: {exc}"
         return None, "gave up after retries"
 
+    def _after_limit(self, spec: JobSpec, error: str | None) -> tuple[str | None, JobSpec | None]:
+        """What to do about a refusal for asking too much, in a turn: wait out a
+        short one, or ask `on_limit`'s model. ("wait"/"other", the spec to use)."""
+        wait = limited_for(error)
+        if wait is None or spec.background:
+            return None, None
+        if wait <= SHORT_WAIT_S:
+            time.sleep(wait + 0.05)
+            return "wait", replace(spec, on_limit=None)
+        if spec.on_limit is None:
+            return None, None
+        # The job's own `env` names the model that is busy, so it is not read here.
+        other = replace(spec, tier=spec.on_limit, env="", on_limit=None)
+        return ("other", other) if route_for(other) else (None, None)
+
     def structured(self, *, job: str, system: str, user: str, schema: dict[str, Any]) -> LLMResult:
         spec, route = self._route(job)
+        result = self._structured(spec, route, job, system, user, schema)
+        if result.ok:
+            return result
+        then, again = self._after_limit(spec, result.reason)
+        if again is None:
+            return result
+        log.info("M06: %s limited on %s (%s)", job, result.model, then)
+        waited = result.latency_ms
+        result = self._structured(again, route_for(again), job, system, user, schema)
+        result.latency_ms += waited
+        return result
+
+    def _structured(
+        self,
+        spec: JobSpec,
+        route: Route,
+        job: str,
+        system: str,
+        user: str,
+        schema: dict[str, Any],
+    ) -> LLMResult:
         result = LLMResult(job=job, tier=spec.tier, model=route.model)
         if not route:
             result.reason = route.unusable or "no route"
@@ -527,6 +596,14 @@ class OpenAICompatLLM:
         body["stream_options"] = {"include_usage": True}
         started = time.perf_counter()
         response, error = self._open(route, body, spec.timeout_s)
+        if response is None:
+            _then, again = self._after_limit(spec, error)
+            if again is not None:
+                other = route_for(again)
+                result.tier, result.model = again.tier, other.model
+                body = {**self._body(again, other, system, user), "stream": True}
+                body["stream_options"] = {"include_usage": True}
+                response, error = self._open(other, body, again.timeout_s)
         if response is None:
             result.reason = error or "no response"
             result.latency_ms = int((time.perf_counter() - started) * 1000)

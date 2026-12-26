@@ -70,13 +70,17 @@ from .guard import rule_screen
 #: filed the answer as right but incomplete, so the panel said "Right." and
 #: built on it. `error_quote` could not tell the two apart: of six right
 #: answers that carried one, five quoted something merely left unsaid.
-PROMPT_VERSION = "strategist-7"
+#: strategist-8 (2026-12-26): the condition of an "if" is not a claim. "If B
+#: must be directly next to C then yes, it's the only one" came back incorrect,
+#: quoting "B must be directly next to C", and the notes called it a
+#: misunderstanding that stood.
+PROMPT_VERSION = "strategist-8"
 
 SYSTEM = """You are ProbeStrategist inside a mock technical interview. You judge ONE answer so the interviewer can react to it the way a good human interviewer would: push back on an error, ask for the mechanism behind a vague term, ask how a claim was measured, go deeper on a strong answer. You never talk to the candidate.
 
 Judge the answer against WHAT THE INTERVIEWER JUST ASKED. At probe depth 0 that is the question itself. Above 0 it is a follow-up, and the listed points describe the original question: an answer that only restates an earlier answer without addressing the follow-up has not answered it. EARLIER IN THIS QUESTION shows what the candidate already said: an answer that fixes an earlier mistake is a correction, and one that contradicts an earlier statement is a contradiction.
 
-false_claim — decide this first: the candidate's own words, verbatim, at most 15 words, where they state something that is not true; "" if nothing they said is false. Check every cause, direction and number, and every method, setting or property they name: one that does not belong to the thing being discussed is false, however fluent the sentence is. Something left out, thin, unproven, informal, or garbled by speech recognition is not false. If you are not certain it is false, "".
+false_claim — decide this first: the candidate's own words, verbatim, at most 15 words, where they state something that is not true; "" if nothing they said is false. Check every cause, direction and number, and every method, setting or property they name: one that does not belong to the thing being discussed is false, however fluent the sentence is. Something left out, thin, unproven, informal, or garbled by speech recognition is not false. What follows "if" or "suppose" is a condition they are considering, not a claim. If you are not certain it is false, "".
 
 category — exactly one. When false_claim is not empty it is partial or incorrect:
 - correct: right, and covers what was asked. A short answer can be correct. A valid approach that differs from the listed points is correct.
@@ -397,13 +401,32 @@ class ProbeStrategist:
         if not call.ok or call.data is None:
             return Decision(verdict=rule, call=call, fallback_reason=call.reason or "no verdict")
         try:
-            verdict = parse_verdict(dict(call.data), item, latency_ms=call.latency_ms)
+            verdict = parse_verdict(
+                dict(call.data), item, latency_ms=call.latency_ms, answer=answer
+            )
         except (TypeError, ValueError) as exc:
             return Decision(verdict=rule, call=call, fallback_reason=f"invalid verdict: {exc}")
         return Decision(verdict=verdict, call=call)
 
 
-def parse_verdict(data: dict, item: Item, *, latency_ms: int = 0) -> StrategistVerdict:
+#: What makes the words after it a condition: "if B must be next to C, …".
+_CONDITION = re.compile(r"\b(?:if|suppose|supposing|assuming|unless|let'?s\s+say)(?:\s+that)?\s*$", re.I)
+
+
+def is_condition(quote: str | None, answer: str) -> bool:
+    """Whether the words quoted from the answer are what an "if" is about —
+    everywhere they are said, since said once on their own they are a claim."""
+    said = " ".join(answer.split()).lower()
+    words = (quote or "").lower().rstrip("…").strip()
+    if not words or words not in said:
+        return False
+    starts = [m.start() for m in re.finditer(re.escape(words), said)]
+    return all(_CONDITION.search(said[:at]) for at in starts)
+
+
+def parse_verdict(
+    data: dict, item: Item, *, latency_ms: int = 0, answer: str = ""
+) -> StrategistVerdict:
     """A model's structured output as a verdict — strategist-5's shape, or an
     older one (band and justification, no category), which still reads."""
     data["confidence"] = min(max(float(data.get("confidence", 0.5)), 0.0), 1.0)
@@ -451,8 +474,19 @@ def parse_verdict(data: dict, item: Item, *, latency_ms: int = 0) -> StrategistV
             category, "none", bool(data.get("beyond"))
         )
     false_claim = data.get("false_claim")
-    if false_claim and _DONT_KNOW.search(false_claim):
+    if false_claim and (_DONT_KNOW.search(false_claim) or is_condition(false_claim, answer)):
         false_claim = data["false_claim"] = None
+    if (
+        category in ("incorrect", "partial")
+        and not false_claim
+        and is_condition(data.get("error_quote"), answer)
+    ):
+        # The "error" is the condition of an "if": they were weighing it, not saying it.
+        category = "correct_incomplete"
+        data.update(category=category, severity="none", error_quote=None, error_note=None)
+        data["band"], data["justification"] = legacy_fields(
+            category, "none", bool(data.get("beyond"))
+        )
     if false_claim and category in ("correct", "correct_incomplete", "vague"):
         # It called the answer right, or only thin, and named something false in
         # it. The panel points at that once, lightly, and never says "Right."
