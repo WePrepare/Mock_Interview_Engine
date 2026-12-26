@@ -135,6 +135,7 @@ import { LiveCoding } from "@ai/m07";
 import { codingBufferId, codingRequestFromTurn, fencedAnswer, isCodingQuestion, problemOf } from "../coding";
 import { designAnswer, designUnavailableAnswer, designWorkspaceOf } from "../design";
 import { pastedIn } from "../pasted";
+import { offersCode } from "../rounds";
 import { DesignRoom } from "./DesignRoom";
 import { useInterviewStream } from "../stream";
 import { announcement } from "../announce";
@@ -3275,7 +3276,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
                     Keep my answers
                   </label>
                 )}
-                {!data.in_closing && (
+                {!data.in_closing && offersCode(data) && (
                   <button
                     type="button"
                     onClick={() => {

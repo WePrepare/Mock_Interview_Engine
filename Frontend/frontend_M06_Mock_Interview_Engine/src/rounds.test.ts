@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { homeOf, jobTitle, practisedLine, saidBy } from "./rounds";
+import { homeOf, jobTitle, offersCode, practisedLine, saidBy } from "./rounds";
 
 describe("the words on a job's practice page", () => {
   it("counts in words a person would use", () => {
@@ -28,5 +28,11 @@ describe("the words on a job's practice page", () => {
     expect(homeOf({ round: "hr", jd_id: "j1" })).toBe("/mock/for/j1");
     expect(homeOf({ round: null, jd_id: "j1" })).toBe("/mock");
     expect(homeOf(undefined)).toBe("/mock");
+  });
+
+  it("offers a code box wherever a question could want code, and not in a round that is only talk", () => {
+    expect(["hr", "roleplay", "discussion"].map((round) => offersCode({ round }))).toEqual([false, false, false]);
+    expect(["work", "case", "resume", null].map((round) => offersCode({ round }))).toEqual([true, true, true, true]);
+    expect(offersCode(undefined)).toBe(true);
   });
 });

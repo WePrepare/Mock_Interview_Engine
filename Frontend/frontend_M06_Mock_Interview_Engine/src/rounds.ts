@@ -20,6 +20,13 @@ export function saidBy(error: unknown): string | null {
   return text || null;
 }
 
+/** The rounds that are a conversation: there is nothing to write code for, so the room offers no code box. */
+const TALKED = new Set(["hr", "roleplay", "discussion"]);
+
+export function offersCode(session: { round?: string | null } | undefined): boolean {
+  return !TALKED.has(session?.round ?? "");
+}
+
 /** Where a planned session came from, for "Not now" and "Discard". */
 export function homeOf(session: { round?: string | null; jd_id: string | null } | undefined): string {
   return session?.round && session.jd_id ? `/mock/for/${session.jd_id}` : "/mock";
