@@ -66,6 +66,7 @@ from ..llm import LLMResult
 from ..personas import Persona
 from ..phrasebook import HEARD_WORDS, REACTIONS, goodbye
 from ..projection import project_for_interviewer
+from ..rounds import ROUNDS
 from ..state import SessionState
 
 
@@ -413,6 +414,13 @@ def _topics_of(state: SessionState, persona_id: str) -> list[str]:
     return topics
 
 
+def _in_part(who: Persona, item: Item) -> str:
+    """How they speak, and who they are playing when this question is a role play."""
+    if not item.playing:
+        return who.style
+    return f"{who.style} In this role play you are {item.playing}. Speak only as that person."
+
+
 def _on_own_subject(state: SessionState, lead: Persona) -> bool:
     """Whether a part this interviewer runs is one they declare. Their own
     greeting may name their subject, so it is only for an interview about it."""
@@ -428,6 +436,11 @@ def _panel_opening(
     their own voice; then the lead asks. One interviewer simply greets."""
     said = lead.said()
     others = [p for p in panel if p.id != lead.id]
+    if state.round and ROUNDS[state.round].others:
+        # A group discussion: they are in it with the student, not asking about a subject.
+        names = _join([p.name for p in others])
+        parts = [(lead.id, said.panel_greeting.format(name=lead.name, others=names))]
+        return [*parts, *((p.id, p.said().in_discussion) for p in others)], ""
     if not others:
         hello = said.greeting if _on_own_subject(state, lead) else said.greeting_plain
         return [], f"{hello.format(name=lead.name)} {said.first_question_lead}".strip()
@@ -493,6 +506,8 @@ def _interjection(
     question of the round."""
     if state.kind == "drill" or depth not in (1, 2) or len(panel) < 2 or state.plan is None:
         return None
+    if state.round and ROUNDS[state.round].scene:
+        return None  # nobody else speaks for the person whose question it is
     here = [
         t
         for t in state.transcript
@@ -969,7 +984,7 @@ def build(deps: Deps):
                 # older than six turns simply is not there.
                 round_summary=inp.state.round_summary,
                 register=asker.speech,
-                persona_style=asker.style,
+                persona_style=_in_part(asker, item),
                 max_words=asker.verbosity_target,
             )
             utterance = deps.interviewer.react(
@@ -1009,7 +1024,7 @@ def build(deps: Deps):
                 profile_prefix=inp.state.profile_prefix,
                 round_summary=inp.state.round_summary,
                 register=persona.speech,
-                persona_style=persona.style,
+                persona_style=_in_part(persona, item),
                 max_words=persona.verbosity_target,
             )
             utterance = deps.interviewer.rephrase(
@@ -1242,7 +1257,12 @@ def build(deps: Deps):
         disclosure = ((s.get("selection") or {}).get("disclosure") or "").strip()
         if disclosure:
             lead = f"{lead} {disclosure}".strip()
-        asker = s.get("persona") or deps.persona_for(s["inp"].state)
+        state = s["inp"].state
+        if state.opened and state.round and ROUNDS[state.round].scene and item.source == "written":
+            # Inside a role play or a discussion the next person simply speaks: "Next question."
+            # would end the scene.
+            before, lead, nudged = [], "", False
+        asker = s.get("persona") or deps.persona_for(state)
         asked = deps.interviewer.open_question(item, lead=lead)
         utterance = _voiced(asked, [*before, (asker.id, asked.text)])
         _emit(utterance.text)

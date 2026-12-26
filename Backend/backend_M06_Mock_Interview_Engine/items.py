@@ -80,6 +80,8 @@ class Item:
     #: What the screen needs to open that workspace (`design`: the embeddable canvas URL
     #: and M08's session id). None for a spoken question.
     workspace: dict[str, Any] | None = None
+    #: Who the interviewer is playing in a role play, so a follow-up stays in the part.
+    playing: str = ""
 
     @property
     def answer_key(self) -> list[str]:
@@ -275,6 +277,7 @@ def to_dict(item: Item) -> dict[str, Any]:
         "full_stem": item.full_stem,
         "modality": item.modality,
         "workspace": item.workspace,
+        "playing": item.playing,
     }
 
 
@@ -304,6 +307,7 @@ def from_dict(data: dict[str, Any]) -> Item:
         full_stem=str(data.get("full_stem") or ""),
         modality=str(data.get("modality") or "verbal"),
         workspace=data.get("workspace") or None,
+        playing=str(data.get("playing") or ""),
     )
 
 

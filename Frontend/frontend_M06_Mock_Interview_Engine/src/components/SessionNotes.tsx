@@ -895,9 +895,18 @@ export function SessionNotes({ sessionId }: { sessionId: string }) {
               Practise again
             </Link>
           )}
-          <Link to="/skills" className="text-sm font-medium text-ink-soft underline-offset-4 hover:text-ink hover:underline">
-            See your skill graph
-          </Link>
+          {data.jd_id ? (
+            <Link
+              to={`/mock/for/${data.jd_id}`}
+              className="text-sm font-medium text-ink-soft underline-offset-4 hover:text-ink hover:underline"
+            >
+              More practice for this job
+            </Link>
+          ) : (
+            <Link to="/skills" className="text-sm font-medium text-ink-soft underline-offset-4 hover:text-ink hover:underline">
+              See your skill graph
+            </Link>
+          )}
           <ShareButton data={data} />
         </div>
         <p className="relative mt-3 text-xs text-ink-faint">

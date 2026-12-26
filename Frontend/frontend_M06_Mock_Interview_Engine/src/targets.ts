@@ -22,4 +22,17 @@ export interface MockTarget {
   params: Record<string, string>;
 }
 
+/** 2026-12-26: something else to practise, and how much of it this student has done, for a
+ *  job's practice page. Another module's, so the host counts it. */
+export interface OtherPractice {
+  key: string;
+  label: string;
+  about: string;
+  /** Times done; null when the host could not count it. */
+  done: number | null;
+  to: string;
+}
+
+export const OtherPracticeContext = createContext<OtherPractice[]>([]);
+
 export const MockTargetsContext = createContext<MockTarget[]>([]);

@@ -19,6 +19,7 @@ import type {
   CohortStats,
   DependencyRow,
   Health,
+  JobRounds,
   LibraryEntry,
   ModeOption,
   PersonaCard,
@@ -48,6 +49,7 @@ export const m06Keys = {
   report: (id: string) => ["m06", "report", id] as const,
   history: (candidateId: string) => ["m06", "history", candidateId] as const,
   cohort: ["m06", "cohort"] as const,
+  rounds: (candidateId: string, jdId: string) => ["m06", "history", candidateId, "rounds", jdId] as const,
 };
 
 export function useHealth() {
@@ -220,6 +222,17 @@ export function useHistory(limit = 20, enabled = true) {
   });
 }
 
+/** Every round one posting gives, with how often this student has done each. Kept under the
+ *  history's key, so whatever refreshes that refreshes the counts. */
+export function useRounds(jdId: string) {
+  const candidateId = getCandidateId();
+  return useQuery({
+    queryKey: m06Keys.rounds(candidateId, jdId),
+    queryFn: () => api.get<JobRounds>(`/v1/interviews/rounds?jd_id=${jdId}`),
+    refetchOnMount: "always",
+  });
+}
+
 /** The one place a session's cached copy is replaced. */
 function useSessionWriter(id: string | undefined) {
   const client = useQueryClient();
@@ -246,6 +259,8 @@ export function useCreateSession() {
       /** Up to three concept ids: "Practise Recursion" plans one segment on them. */
       focus_concepts?: string[];
       focus_label?: string;
+      /** One of the posting's rounds (`useRounds`); absent for its full interview. */
+      round?: string;
       /** The track picked on the setup page; absent for a mixed interview. */
       track?: string;
       /** Questions from the resume — off unless asked for — and which one. */

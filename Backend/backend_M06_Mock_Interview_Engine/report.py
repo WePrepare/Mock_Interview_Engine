@@ -54,6 +54,12 @@ RESUME_NOT_SCORED = (
     "a rubric to mark against. The notes still say whether the claim held up."
 )
 
+#: A question written for one round (`rounds.py`): nobody has read its points.
+WRITTEN_NOT_SCORED = (
+    "Written for this interview, so it has no rubric score. The notes still say how your answer "
+    "went."
+)
+
 NOT_SCORED = {
     "m01_probe": "Practice drill — drills are not scored yet.",
     "m05_fallback": (
@@ -64,6 +70,7 @@ NOT_SCORED = {
         "Asked from the backup set while the question bank was offline, so it was not scored."
     ),
     "template": "Not a scored question.",
+    "written": WRITTEN_NOT_SCORED,
     "m05_draft": DRAFT_NOT_SCORED,
     "m08_problem": DESIGN_NOT_SCORED,
 }
@@ -290,6 +297,8 @@ class SessionReport(BaseModel):
     minutes_used: float
     minutes_planned: int
     framing: str
+    #: 2026-12-26: the posting it was for, so the notes lead back to its other rounds.
+    jd_id: str | None = None
     questions: list[QuestionReport]
     #: FR-6.21: what the student asked the interviewer, in their words.
     your_questions: list[str] = Field(default_factory=list)
@@ -1117,6 +1126,7 @@ def build(
         minutes_used=round(state.time_used_s(now) / 60, 1),
         minutes_planned=state.requested_minutes,
         framing=_framing(state, now),
+        jd_id=str(state.jd_id) if state.jd_id else None,
         questions=questions,
         your_questions=list(state.closing_questions),
         your_questions_feedback=closing_feedback,

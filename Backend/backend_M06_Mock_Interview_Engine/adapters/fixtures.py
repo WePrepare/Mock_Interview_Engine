@@ -240,7 +240,7 @@ class FixtureCoveragePlanner:
             },
         ]
 
-    def job_description(self, jd_id: UUID) -> dict[str, Any]:
+    def job_description(self, jd_id: UUID, candidate_id: UUID | None = None) -> dict[str, Any]:
         if self._jd is not None:
             return self._jd
         return {

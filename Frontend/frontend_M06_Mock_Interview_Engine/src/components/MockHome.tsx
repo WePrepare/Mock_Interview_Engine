@@ -265,7 +265,7 @@ function HistoryRow({ session }: { session: SessionSummary }) {
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium text-ink">
-            {session.kind === "drill" ? "Defend drill" : `${session.requested_minutes}-minute interview`}
+            {session.kind === "drill" ? "Defend drill" : (session.round_title ?? `${session.requested_minutes}-minute interview`)}
           </span>
           <span className="block text-2xs text-ink-faint">{relativeDays(session.created_at)}</span>
         </span>

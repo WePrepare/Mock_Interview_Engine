@@ -89,6 +89,10 @@ class SessionState(BaseModel):
     #: was started under. Its blueprint decides the parts and their questions'
     #: concepts; None is every other kind of interview.
     goal_config_id: str | None = None
+    #: 2026-12-26: a practice round written from the posting (`rounds.ROUNDS`), and
+    #: its questions in order, each `{item, persona_id, again?}`. None is every other interview.
+    round: str | None = None
+    round_questions: list[dict] = Field(default_factory=list)
     #: M04's pinned summary text (AC-4.13). The interviewer's cached prefix.
     profile_prefix: str = ""
     #: Concepts M04 wants answered again, most urgent first, as they stood at the start.
@@ -386,6 +390,7 @@ def _created(_s: SessionState | None, p: dict, at: datetime) -> SessionState:
         resume_id=UUID(str(p["resume_id"])) if p.get("resume_id") else None,
         revisit=list(p.get("revisit") or []),
         goal_config_id=p.get("goal_config_id"),
+        round=p.get("round"),
         flags=SessionFlags(pauses_allowed=pause_allowance(int(p.get("requested_minutes", 45)))),
         created_at=at,
     )
@@ -405,6 +410,11 @@ def _topics_seeded(s: SessionState, p: dict, _at: datetime) -> None:
         str(concept): TopicState.model_validate({**topic, "concept_id": str(concept)})
         for concept, topic in (p.get("topics") or {}).items()
     }
+
+
+def _round_written(s: SessionState, p: dict, _at: datetime) -> None:
+    """2026-12-26: the round's questions, written once when planning."""
+    s.round_questions = list(p.get("questions") or [])
 
 
 def _plan_set(s: SessionState, p: dict, _at: datetime) -> None:
@@ -947,6 +957,7 @@ def _evaluated(s: SessionState, p: dict, _at: datetime) -> None:
 
 _REDUCERS = {
     "topics.seeded": _topics_seeded,
+    "round.written": _round_written,
     "plan.set": _plan_set,
     "session.started": _started,
     "question.asked": _question_asked,

@@ -11,6 +11,7 @@ import { Navigate, Route, useParams } from "react-router-dom";
 
 import { InterviewStage } from "./components/InterviewStage";
 import { InterviewIntegrity, type IntegrityWrapper } from "./components/InterviewIntegrity";
+import { JobPractice } from "./components/JobPractice";
 import { PlanPreview } from "./components/PlanPreview";
 import { MockHome } from "./components/MockHome";
 import { QuestionLibrary } from "./components/QuestionLibrary";
@@ -29,6 +30,12 @@ function PlanRoute() {
   return <PlanPreview sessionId={sessionId} />;
 }
 
+function JobRoute() {
+  const { jdId } = useParams();
+  if (!jdId) return <Navigate to="/mock" replace />;
+  return <JobPractice key={jdId} jdId={jdId} />;
+}
+
 function NotesRoute() {
   const { sessionId } = useParams();
   if (!sessionId) return <Navigate to="/mock" replace />;
@@ -40,6 +47,7 @@ export const createM06Routes = (integrity?: IntegrityWrapper) => (
     <Route path="/mock" element={<MockHome />} />
     <Route path="/mock/system" element={<SystemPage />} />
     <Route path="/mock/library" element={<QuestionLibrary />} />
+    <Route path="/mock/for/:jdId" element={<JobRoute />} />
     <Route path="/mock/:sessionId/plan" element={<PlanRoute />} />
     <Route path="/mock/:sessionId" element={<StageRoute integrity={integrity} />} />
     <Route path="/mock/:sessionId/report" element={<NotesRoute />} />

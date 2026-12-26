@@ -228,6 +228,8 @@ export interface Session {
   time_used_s: number;
   time_remaining_s: number;
   jd_id: string | null;
+  /** A round written from the posting in `jd_id`; null for any other interview. */
+  round?: string | null;
   plan: InterviewPlan | null;
   hint: HintOffer;
   interviewer: InterviewerCard | null;
@@ -276,6 +278,29 @@ export interface SessionSummary {
   end_reason: string | null;
   /** Answers given ("I don't know" included); 0 is an interview only opened. Absent from an older M06. */
   answers?: number;
+  /** 2026-12-26: the posting it was for, and which of its rounds. Absent from an older M06. */
+  jd_id?: string | null;
+  round?: string | null;
+  round_title?: string | null;
+}
+
+/** One kind of round a posting gives, and how often this student has done it. */
+export interface JobRound {
+  id: string;
+  title: string;
+  about: string;
+  minutes: number;
+  practised: number;
+  last_at: string | null;
+  last_session_id: string | null;
+}
+
+export interface JobRounds {
+  jd_id: string;
+  company: string | null;
+  role: string | null;
+  practised: number;
+  rounds: JobRound[];
 }
 
 export interface Exchange {
@@ -527,6 +552,8 @@ export interface SessionReport {
   minutes_used: number;
   minutes_planned: number;
   framing: string;
+  /** The posting it was for, when it was for one. */
+  jd_id?: string | null;
   questions: QuestionReport[];
   /** FR-6.21: what the student asked at the closing. Recorded, not scored. */
   your_questions: string[];

@@ -47,6 +47,7 @@ from . import (
     prefill,
     presence,
     replan,
+    rounds,
     store,
     thread,
 )
@@ -206,6 +207,9 @@ def speaker(state: SessionState) -> Persona:
         if asked is not None and state.plan is not None
         else current_segment(state)
     )
+    if state.round and asked is not None and asked.speaker_id in state.plan.panel:
+        # A group discussion: each question is one participant's, and so is what follows it.
+        return persona(asked.speaker_id)
     if segment is not None and segment.persona_id:
         return persona(segment.persona_id)
     return persona(mode_config(state.mode).persona_for("default"))
@@ -309,6 +313,9 @@ def _restates_a_steelman(state: SessionState, move) -> bool:
     return bool(last is not None and last.deliberately_false)
 
 
+#: "Ever asked", in days: longer than anyone is a student.
+EVER_DAYS = 3650
+
 #: A budget of generic rungs that no topic bonus can lift above zero: the ladder moves on at the
 #: first rung a question has no wording of its own for.
 NO_GENERIC_RUNGS = -1
@@ -316,6 +323,8 @@ NO_GENERIC_RUNGS = -1
 #: Follow-ups a warm-up may ask: "one question to get talking" is one question and at most one
 #: follow-up on it, not a round (20 Dec live run, row 12: five follow-ups on the warm-up question).
 WARMUP_MAX_DEPTH = 1
+#: The same for a question written for its round: one follow-up of its own, one from the answer.
+WRITTEN_MAX_DEPTH = 2
 
 
 def ladder_config(state: SessionState) -> LadderConfig:
@@ -365,6 +374,11 @@ def ladder_config(state: SessionState) -> LadderConfig:
         # what the student built.
         generic = NO_GENERIC_RUNGS
         depth = min(depth, WARMUP_MAX_DEPTH)
+    if item.get("source") == "written":
+        # 2026-12-26: asked with one follow-up of its own, and past it only what the answer calls
+        # for. "What happens at the edges?" means nothing to someone playing a parent.
+        generic = NO_GENERIC_RUNGS
+        depth = min(depth, WRITTEN_MAX_DEPTH)
     return LadderConfig(
         steelman_enabled=steelman,
         steelman_rate=mode.steelman_rate,
@@ -846,6 +860,9 @@ class Engine:
         at the prior rather than at the student's own estimate, and a round
         type that can serve them might answer 409.
         """
+        if state.round:
+            self._plan_round(row, state)
+            return
         coverage, requirements = self._coverage(row, state)
         body = self._coursework(row)
         studied = self._studied(state, body)
@@ -933,6 +950,184 @@ class Engine:
                 turn_id=None,
             )
             self.db.commit()
+
+    # ── a round written from the posting (`rounds.py`, 2026-12-26) ───────
+
+    def _plan_round(self, row: InterviewSession, state: SessionState) -> None:
+        """The round's questions, then its plan. Raises `RoundUnwritten`, with the student's
+        sentence, when there is too little to ask: the plan screen offers another try, and
+        nothing is recorded, so the try starts clean."""
+        chosen = rounds.ROUNDS[str(state.round)]
+        if needs_student_key(row.candidate_id):
+            raise StudentKeyMissing(str(row.candidate_id))
+        inputs = planner.PlanInputs(
+            session_id=row.id,
+            mode=state.mode,
+            requested_minutes=state.requested_minutes,
+            jd_id=state.jd_id,
+            recent_personas=store.recent_panelists(self.db, row.candidate_id, exclude=row.id),
+        )
+        _warmup, closing = planner.reserved_minutes(state.requested_minutes)
+        budget = max(
+            rounds.MIN_QUESTIONS,
+            int((state.requested_minutes - closing) // planner.MINUTES_PER_VERBAL_QUESTION),
+        )
+        questions, theme = state.round_questions, ""
+        if not questions:
+            before = rounds.asked_before(self.db, row.candidate_id)
+            again = (
+                rounds.due_again(self.db, row.candidate_id, row.jd_id, chosen.id)
+                if chosen.retest and row.jd_id
+                else None
+            )
+            # One more than is asked, so a skipped question has another in its place. Not in a
+            # scene, whose last question ends it.
+            spare = 0 if chosen.scene or chosen.id == "case" else 1
+            wanted = budget + spare - (1 if again else 0)
+            written = self._written(row, state, chosen, wanted, before)
+            theme = written.theme
+            plan = planner.for_round(inputs, chosen, rounds.title_of(chosen, theme), budget)
+            questions = rounds.lay_out(chosen, written.items, plan.panel, budget, again)
+            plan.segments[0].question_budget = min(budget, len(questions))
+            store.record(
+                self.db,
+                row,
+                "round.written",
+                step="round",
+                payload={"round": chosen.id, "theme": theme, "questions": questions},
+            )
+        else:
+            plan = planner.for_round(inputs, chosen, chosen.title, min(budget, len(questions)))
+        store.record(
+            self.db, row, "plan.set", step="plan", payload={"plan": plan.model_dump(mode="json")}
+        )
+
+    def _written(
+        self,
+        row: InterviewSession,
+        state: SessionState,
+        chosen: rounds.Round,
+        wanted: int,
+        before: list[str],
+    ) -> rounds.Written:
+        try:
+            jd = self.upstreams.m02.job_description(row.jd_id, row.candidate_id)
+        except UpstreamUnavailable as exc:
+            log.info("M06: no posting for a round of %s: %s", row.id, exc)
+            raise rounds.RoundUnwritten(
+                "The job description couldn't be opened just now. Try again in a minute."
+            ) from exc
+        lines: list[str] = []
+        if chosen.resume:
+            claims = planner.defendable(self._claims(row, state), bands=planner.ALL_BANDS)
+            lines = [str(c.get("text") or "") for c in claims]
+            if not lines:
+                raise rounds.RoundUnwritten(
+                    "This round asks about your resume, and there isn't one to ask about yet. "
+                    "Add your resume first."
+                )
+        written = rounds.write(
+            self.llm,
+            chosen,
+            jd,
+            wanted,
+            before=before,
+            resume_lines=lines[: rounds.RESUME_LINES],
+            offered=self._offered(row, state, chosen, before),
+        )
+        self._record_calls(row, state, written.calls)
+        return written
+
+    def _offered(
+        self, row: InterviewSession, state: SessionState, chosen: rounds.Round, before: list[str]
+    ) -> list[Item]:
+        """Bank questions this round may use where they fit, none of which the student has been
+        asked: from a track of the bank, or on the posting's own topics. None when M05 is away
+        or has only repeats."""
+        up = self.upstreams
+        if not chosen.bank or not up.available("M05"):
+            return []
+        concepts: list[str] = []
+        tracks = [chosen.bank]
+        if chosen.bank == "topics":
+            _coverage, requirements = self._coverage(row, state)
+            concepts = list(
+                dict.fromkeys(
+                    str(c) for r in requirements for c in r.get("concept_ids") or [] if c
+                )
+            )
+            if not concepts:
+                return []
+            self._seed_for(row, concepts)
+            held = self._tracks()
+            tracks = [
+                t for t in held if set(concepts) & set(held[t].get("concept_ids") or ())
+            ]
+        had = {str(i) for i in store.seen_item_ids(self.db, row.candidate_id, days=EVER_DAYS)}
+        had |= {str(i) for i in store.skipped_item_ids(self.db, row.candidate_id, days=EVER_DAYS)}
+        found: list[Item] = []
+        for track in tracks:
+            while len(found) < rounds.OFFERED:
+                taken = [str(i.question_id) for i in found]
+                request = {
+                    **self._bank_request(row, state, utcnow()),
+                    "round_type": track,
+                    "coverage_debt": {c: 1.0 for c in concepts},
+                    "only_concepts": concepts,
+                    "required_requirement_ids": [],
+                    "seen_item_ids": sorted({*had, *taken}),
+                    "recent_item_ids": sorted({*had, *taken}),
+                    "asked_this_session": taken,
+                    # Chosen while planning, not asked: M05 leaves it out of the question's use.
+                    "preview": True,
+                }
+                try:
+                    pick = up.m05.select(request)
+                    if pick is None or str(pick["question_id"]) in {*had, *taken}:
+                        break
+                    raw = up.m05.question(uuid.UUID(str(pick["question_id"])))
+                except (UpstreamUnavailable, KeyError, ValueError) as exc:
+                    log.info("M06: no bank questions for a round of %s: %s", row.id, exc)
+                    return found
+                source = "m05_draft" if pick.get("scored_use") is False else "m05_bank"
+                if pick.get("reason") == "fallback":
+                    source = "m05_fallback"
+                item = from_m05(raw, round_type=pick["round_type"], source=source)
+                # The same question under another id is still the same question.
+                if any(rounds.same_question(item.stem, old) for old in before):
+                    had.add(str(item.question_id))
+                    continue
+                found.append(item)
+        return found
+
+    def _select_a_round_question(self, row: InterviewSession, state: SessionState) -> Selected:
+        """The next of the round's questions, asked by whoever it was given to."""
+        asked = [t for t in state.transcript if t.role == "interviewer" and t.probe_move is None]
+        words = {t.question_text or t.text for t in asked}
+        ids = {t.question_id for t in asked if t.question_id is not None}
+        for entry in state.round_questions:
+            item = from_dict(entry["item"])
+            # A bank question may have been asked as its first part, so it is known by its id.
+            if item.question_id in ids or item.stem in words:
+                continue
+            who = entry.get("persona_id")
+            return Selected(
+                decompose.for_item(self.db, item, self.llm) if item.question_id else item,
+                {"reason": "round", "disclosure": entry.get("again")},
+                persona=persona(who) if who else None,
+            )
+        return Selected(None, empty_reason="round_done")
+
+    def _instead_of_a_repeat(
+        self, row: InterviewSession, state: SessionState, item: Item
+    ) -> Item | None:
+        """The bank has nothing on this the student has not had. A new question on the same
+        topic, written now; None when it cannot be, and the repeat is asked and announced."""
+        new, call = rounds.another(
+            self.llm, item, rounds.asked_before(self.db, row.candidate_id, limit=rounds.SHOWN)
+        )
+        self._record_calls(row, state, [call])
+        return new
 
     def _goal_mix(
         self, row: InterviewSession, state: SessionState
@@ -3021,7 +3216,7 @@ class Engine:
                 return replace(
                     found,
                     bridge=bridge or found.bridge,
-                    persona=arriving_speaker(state),
+                    persona=found.persona or arriving_speaker(state),
                     pace_line=state.pending_pace_line,
                 )
             moved, state, next_bridge = self._abandon_segment(row, state, found.empty_reason)
@@ -3177,12 +3372,14 @@ class Engine:
             return Selected(None, empty_reason="plan_complete")
         if segment is not None and segment.kind == "closing":
             return self._closing_item(state, None)
-        if segment is not None and segment.kind == "project":
+        if segment is not None and segment.kind == "project" and segment.source != "written":
             return self._select_a_claim(state)
         if segment is not None and segment.modality == Modality.design:
             return self._select_a_design(row, state)
         if segment is not None and segment.source == "revisit":
             return self._select_a_revisit(state)
+        if segment is not None and segment.source == "written":
+            return self._select_a_round_question(row, state)
         if segment is not None and segment.kind == "warmup" and state.track == planner.RESUME_TRACK:
             # A resume interview opens the way they do: on the resume.
             return Selected(RESUME_OPENER, {"reason": "resume_opener"})
@@ -3205,6 +3402,15 @@ class Engine:
                     else:
                         source = "m05_bank"
                     item = from_m05(question, round_type=chosen["round_type"], source=source)
+                    if (
+                        str(chosen["question_id"]) in request["recent_item_ids"]
+                        and chosen.get("reason") != "forced_retest"
+                    ):
+                        # 2026-12-26: a question from an earlier interview comes back only when
+                        # it is being tested again on purpose, never because the bank ran thin.
+                        new = self._instead_of_a_repeat(row, state, item)
+                        if new is not None:
+                            return Selected(new, {"reason": "instead_of_a_repeat"})
                     # One thing at a time (2026-10-22): a stem that asks
                     # several is asked as its first part, the rest to follow.
                     item = decompose.for_item(self.db, item, self.llm)
@@ -3253,7 +3459,11 @@ class Engine:
         # help, M05 fell to its playlist, and a live run heard the same
         # question at the warm-up and at the next two rounds.
         asked_here = {str(t.question_id) for t in state.transcript if t.question_id is not None}
-        recent = {str(i) for i in store.seen_item_ids(self.db, row.candidate_id, now=now)}
+        # However long ago (2026-12-26): it was 90 days, and nobody wants last term's question.
+        recent = {
+            str(i)
+            for i in store.seen_item_ids(self.db, row.candidate_id, now=now, days=EVER_DAYS)
+        }
         # A question the student skipped in an earlier interview is never
         # offered again for months — as hard as one asked in this interview,
         # because freshness bends when the bank runs thin (2026-10-08).
@@ -3396,6 +3606,9 @@ class Engine:
         """The questions M05 would ask next for `segment` — its choice and its
         two alternatives, as the real selection would see them now. `preview`
         tells M05 nothing was asked, so it is left out of the question's usage."""
+        if segment.source == "written":
+            following = self._select_a_round_question(row, state).item
+            return [following.stem] if following is not None else []
         up = self.upstreams
         if not up.available("M05"):
             return []
