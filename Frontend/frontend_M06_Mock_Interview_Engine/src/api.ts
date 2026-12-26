@@ -190,7 +190,7 @@ export function useResumeState(id: string | undefined) {
  *  explanation is being written (2026-10-24) — a few minutes at most, so a
  *  writer that never finishes cannot keep the page polling. */
 export const WRITEUP_POLL_MS = 3000;
-export const WRITEUP_POLL_MAX = 60;
+export const WRITEUP_POLL_MAX = 120;
 
 export function useReport(id: string | undefined) {
   return useQuery({

@@ -491,6 +491,13 @@ STALE = timedelta(minutes=5)
 #: Tries per question before the notes stay as the interview recorded them.
 MAX_ATTEMPTS = 2
 
+#: Sessions whose writing waits for the model to take calls on the key again, and
+#: until when (`time.monotonic`). A student's key gives a model 8,000 tokens a
+#: minute and one explanation takes 2,500, so four in a row are over it: until
+#: 26 Dec 2026 the last three were tried twice in three seconds and given up on.
+_waiting: dict[uuid.UUID, float] = {}
+#: Longer than this is a day's allowance, not a minute's: the page says so.
+LONG_WAIT_S = 300.0
 _running: set[uuid.UUID] = set()
 _running_lock = threading.Lock()
 
@@ -524,10 +531,16 @@ def _fresh(row: Any, now: datetime) -> bool:
     return now - at < STALE
 
 
+def _wait(session_id: uuid.UUID) -> float:
+    """Seconds this session's writing still waits for the model."""
+    return max(0.0, _waiting.get(session_id, 0.0) - time.monotonic())
+
+
 def attach(questions: list[QuestionReport], rows: dict[str, Any], now: datetime) -> str:
     """Put each ready write-up on its question — only one written from the
     question as it stands — and say where the writing is: `none` (nothing to
-    explain), `pending`, `ready`, or `partial` (some could not be written)."""
+    explain), `pending`, `ready`, `partial` (some could not be written), or
+    `waiting` (the key has had enough for today: written when it takes calls)."""
     states = []
     for question in questions:
         if not wanted(question):
@@ -546,7 +559,8 @@ def attach(questions: list[QuestionReport], rows: dict[str, Any], now: datetime)
     if not states:
         return "none"
     if any(s in ("pending", "missing") for s in states):
-        return "pending"
+        wait = min((_wait(r.session_id) for r in rows.values()), default=0.0)
+        return "waiting" if wait > LONG_WAIT_S else "pending"
     return "ready" if all(s == "ready" for s in states) else "partial"
 
 
@@ -579,8 +593,9 @@ def generate(session_id: uuid.UUID, *, llm: Any = None, factory: Any = None) -> 
     session already being written is left to the call writing it, and a
     question already written is not written again."""
     with _running_lock:
-        if session_id in _running:
+        if session_id in _running or _wait(session_id):
             return
+        _waiting.pop(session_id, None)
         _running.add(session_id)
     try:
         _generate(session_id, llm=llm, factory=factory)
@@ -609,7 +624,7 @@ def _write(session_id: uuid.UUID, *, llm: Any, factory: Any) -> None:
 
     from . import report as report_module  # noqa: PLC0415
     from . import store  # noqa: PLC0415
-    from .llm import JOB_NOTES, JOB_NOTES_FALLBACK, get_llm  # noqa: PLC0415
+    from .llm import JOB_NOTES, JOB_NOTES_FALLBACK, get_llm, limited_for  # noqa: PLC0415
     from .models import LLMCall, QuestionWriteup  # noqa: PLC0415
 
     llm = llm or get_llm()
@@ -675,5 +690,13 @@ def _write(session_id: uuid.UUID, *, llm: Any, factory: Any) -> None:
                 row.payload = json.loads(writeup.model_dump_json(exclude={"model"}))
             else:
                 row.status, row.reason = "failed", "; ".join(problems)[:500] or "no model answered"
+            limited = limited_for(calls[-1].reason) if writeup is None and calls else None
+            if limited is not None:
+                # Refused for asking too much, not tried and failed: it does not
+                # count, and the rest would be refused too. The page asks again.
+                row.attempts -= 1
+                _waiting[session_id] = time.monotonic() + limited + 0.5
             db.add(row)
             db.commit()
+            if limited is not None:
+                return

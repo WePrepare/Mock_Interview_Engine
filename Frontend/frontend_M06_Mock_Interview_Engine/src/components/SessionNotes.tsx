@@ -928,7 +928,9 @@ export function SessionNotes({ sessionId }: { sessionId: string }) {
             ? "The detailed explanations are taking longer than usual. Until they arrive, each answer shows what the interview recorded."
             : data.writeups === "partial"
               ? "Some answers could not be explained in detail; those show what the interview recorded."
-              : ""}
+              : data.writeups === "waiting"
+                ? "Your Groq key has reached its limit for now. Open these notes again later and the rest of the explanations are written then."
+                : ""}
         {stalled && (
           <button
             type="button"

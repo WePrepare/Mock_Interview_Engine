@@ -74,6 +74,7 @@ from .contracts import (
     StrategistVerdict,
     category_of,
     quality_of,
+    still_missing,
 )
 from .items import Part
 
@@ -84,6 +85,8 @@ ASSISTING = frozenset(
 )
 #: Categories that are an error or a gap — what a later right answer corrects.
 STRUGGLES = frozenset({"incorrect", "partial", "vague", "dont_know", "contradiction"})
+#: How "I said that already" is judged when nothing new comes with it.
+UNREAD_AGAIN = frozenset({"vague", "non_answer", "ambiguous", "off_question"})
 #: Moves that only put the question again, or answer a request: no help, no
 #: judgement, so they say nothing about whether a correction was helped.
 RESTATING = frozenset(
@@ -140,6 +143,10 @@ class Context:
     repeated_answer: bool = False
     #: The answer was cut off by the connection or the microphone.
     cut_off: bool = False
+    #: The answer says the follow-up was already answered.
+    said_already: bool = False
+    #: Key points no earlier answer to this question reached; None before one did.
+    still_missing: list[str] | None = None
     #: Misconceptions already met in this topic in this interview.
     seen_misconceptions: tuple[str, ...] = ()
     #: The question's key points, id → statement (for `probe_missing`).
@@ -172,6 +179,8 @@ class Outcome:
     left: str | None = None
     #: `self` / `prompted` when this answer fixed an earlier error.
     corrected: str | None = None
+    #: They said they had answered this already, and they had.
+    said_already: bool = False
 
 
 def decide(
@@ -232,6 +241,18 @@ def decide(
         return Outcome(
             Move(kind="acknowledge"), success=None, reason="said something about themselves"
         )
+    if ctx.said_already and category in UNREAD_AGAIN:
+        before = [c for c in ladder.categories if c in JUDGED_CATEGORIES]
+        if before and before[-1] in ("correct", "correct_incomplete"):
+            # "I think I said that already", and what they said had held: asking
+            # a third time tests patience, not the idea (26 Dec 2026).
+            return Outcome(
+                Move(kind="move_on"),
+                success=None,
+                left="held",
+                said_already=True,
+                reason="they had answered it already, and it held: on to the next question",
+            )
     if ctx.cut_off and "resume_cut" not in moves:
         return Outcome(Move(kind="resume_cut"), success=None, reason="the answer was cut off")
     if "steelman" in moves:
@@ -407,7 +428,12 @@ def decide(
 
     # Right — fully, or as far as it went.
     streak = ladder.consecutive_successes + 1
-    part = _next_part(ctx.parts_left, verdict.key_points_missing)
+    # A follow-up's answer is judged on the follow-up, and its list of misses
+    # names points the first answer made. "Can you say A has the better record?"
+    # "No, we need how many sat…" was asked, two follow-ups on, how to allow for
+    # how many sat (26 Dec 2026).
+    missing_still = still_missing(ctx.still_missing, verdict.key_points_missing)
+    part = _next_part(ctx.parts_left, missing_still)
     if part is not None:
         return Outcome(
             Move(kind="next_part", text=part.text, part=part.index, tone="credit"),
@@ -418,7 +444,7 @@ def decide(
         )
     if category == "correct_incomplete" and "probe_missing" not in moves:
         missing = sorted(
-            (k for k in verdict.key_points_missing if k in ctx.key_points),
+            (k for k in missing_still if k in ctx.key_points),
             key=lambda k: k not in ctx.required,
         )
         if missing:

@@ -37,6 +37,7 @@ from . import degrade, difficulty
 from .contracts import (
     DEPTH_CAP,
     JUDGED_CATEGORIES,
+    REACHING,
     InterviewPlan,
     Move,
     ProbeLadderState,
@@ -45,6 +46,7 @@ from .contracts import (
     SpokenPart,
     TopicState,
     TurnView,
+    still_missing,
 )
 from .phrasebook import Tally
 
@@ -676,6 +678,9 @@ def _thread(s: SessionState, ladder: ProbeLadderState, move: Move, p: dict) -> N
         ladder.angles.append(move.angle)
     if p.get("missing") is not None:
         ladder.missing = [str(k) for k in p["missing"]]
+        if p.get("category") in REACHING and (ladder.missing or p["category"] == "correct"):
+            # An incomplete answer that names nothing missing says nothing about what it reached.
+            ladder.still_missing = still_missing(ladder.still_missing, ladder.missing)
     if p.get("corrected"):
         # Help once needed stays needed: a later "self" does not undo it.
         if ladder.corrected != "prompted":

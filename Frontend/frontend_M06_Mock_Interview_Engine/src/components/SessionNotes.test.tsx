@@ -369,4 +369,15 @@ describe("the written explanations", () => {
     expect(await screen.findByText(/Some answers could not be explained in detail/)).toBeTruthy();
     expect(within(card("vague")).getByText("Detail for vague.")).toBeTruthy();
   });
+
+  it("says the key has reached its limit, and stops asking", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const calls = serve([json(report([question("vague")], { writeups: "waiting" }))]);
+    show();
+    expect(await screen.findByText(/Your Groq key has reached its limit for now/)).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WRITEUP_POLL_MS * 3);
+    });
+    expect(calls.filter((url) => url.includes("/report"))).toHaveLength(1);
+  });
 });

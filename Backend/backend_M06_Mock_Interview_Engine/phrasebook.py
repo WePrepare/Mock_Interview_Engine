@@ -30,6 +30,9 @@ Register = Literal["friendly", "neutral", "bar_raiser"]
 @dataclass(frozen=True)
 class Lines:
     greeting: str
+    #: The greeting of someone interviewing outside their own subject: a data
+    #: scientist opened an aptitude round with "Let's talk about learning from data."
+    greeting_plain: str
     first_question_lead: str
     next_question_lead: str
     graceful_exit: str
@@ -43,6 +46,8 @@ class Lines:
     #: Said to "my last interview did not go well", before the question again
     #: (26 Dec): a live panel answered it "That's a different question."
     acknowledge: str
+    #: Before the next question, to "I think I said that already" when they had.
+    already_said: str
     answer_briefly: str
     defer_to_report: str
     drill_open: str
@@ -165,6 +170,7 @@ class Lines:
 LINES: dict[Register, Lines] = {
     "friendly": Lines(
         greeting="Hi — thanks for making the time. We'll keep this conversational.",
+        greeting_plain="Hi, I'm {name}. Thanks for making the time.",
         # Never "easy" (24 Dec audit, A30): the opener may be a real technical question, and
         # "easy" makes a stumble feel worse. Honest whatever comes next.
         first_question_lead="Let's start with one to get us talking.",
@@ -176,6 +182,7 @@ LINES: dict[Register, Lines] = {
         didnt_catch="Sorry — I didn't quite catch that. Could you say it again?",
         redirect="I think that answers a slightly different question — let me put mine again.",
         acknowledge="Thank you for telling me. Let's take this one slowly.",
+        already_said="You did, thank you.",
         answer_briefly="Good question — happy to talk about that at the end. Back to this one:",
         defer_to_report="I'll walk you through it in the report afterwards.",
         drill_open="Let's practise defending one line from your resume. Two minutes, no score.",
@@ -242,6 +249,7 @@ LINES: dict[Register, Lines] = {
     ),
     "neutral": Lines(
         greeting="Hello. Let's begin.",
+        greeting_plain="Hello, I'm {name}. Let's begin.",
         first_question_lead="First question.",
         next_question_lead="Next question.",
         graceful_exit="Okay, let's leave that there.",
@@ -251,6 +259,7 @@ LINES: dict[Register, Lines] = {
         didnt_catch="Sorry, I didn't catch that. Could you say it again?",
         redirect="That's a different question. Here's mine again.",
         acknowledge="Thank you for telling me. Take your time with this one.",
+        already_said="Yes, you did.",
         answer_briefly="We can come back to that at the end. On this one:",
         defer_to_report="The report will walk through it.",
         drill_open="We'll go through one claim from your resume. Two minutes, not scored.",
@@ -310,6 +319,7 @@ LINES: dict[Register, Lines] = {
     ),
     "bar_raiser": Lines(
         greeting="Let's get started.",
+        greeting_plain="I'm {name}. Let's get started.",
         first_question_lead="First.",
         next_question_lead="Next.",
         # The exits do not say "next": `next_question_lead` does, and a
@@ -322,6 +332,7 @@ LINES: dict[Register, Lines] = {
         didnt_catch="Didn't catch that. Again?",
         redirect="That's not what I asked.",
         acknowledge="Okay. Take your time with this one.",
+        already_said="You did.",
         answer_briefly="Later. On this:",
         defer_to_report="The report covers it.",
         drill_open="One claim from your resume. Two minutes. Not scored.",

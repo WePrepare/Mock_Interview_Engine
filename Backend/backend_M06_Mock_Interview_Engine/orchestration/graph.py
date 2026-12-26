@@ -413,6 +413,13 @@ def _topics_of(state: SessionState, persona_id: str) -> list[str]:
     return topics
 
 
+def _on_own_subject(state: SessionState, lead: Persona) -> bool:
+    """Whether a part this interviewer runs is one they declare. Their own
+    greeting may name their subject, so it is only for an interview about it."""
+    declared = seating.words(lead.domain_bias)
+    return any(declared & seating.words(topic) for topic in _topics_of(state, lead.id))
+
+
 def _panel_opening(
     state: SessionState, lead: Persona, panel: list[Persona]
 ) -> tuple[list[tuple[str, str]], str]:
@@ -422,7 +429,8 @@ def _panel_opening(
     said = lead.said()
     others = [p for p in panel if p.id != lead.id]
     if not others:
-        return [], f"{said.greeting} {said.first_question_lead}".strip()
+        hello = said.greeting if _on_own_subject(state, lead) else said.greeting_plain
+        return [], f"{hello.format(name=lead.name)} {said.first_question_lead}".strip()
     names = _join([p.name for p in others])
     parts = [(lead.id, said.panel_greeting.format(name=lead.name, others=names))]
     for other in others:
@@ -1158,6 +1166,8 @@ def build(deps: Deps):
                 exit_line = _fresh_exit(
                     inp.state, leaving, graceful_exit(leaving, outcome), (said_leaving.moving_on,)
                 )
+            elif outcome.said_already:
+                exit_line = said_leaving.already_said
             elif outcome.ceiling is not None and said_leaving.ceiling_exit not in recent:
                 exit_line = said_leaving.ceiling_exit
             else:
