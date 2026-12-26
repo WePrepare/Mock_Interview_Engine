@@ -20,6 +20,29 @@ export function saidBy(error: unknown): string | null {
   return text || null;
 }
 
+export const MODERATOR = "Moderator";
+export const IN_DISCUSSION = "In the discussion";
+
+/**
+ * How people are introduced in a group discussion: one moderates and the rest take part. What each does for a
+ * living has nothing to do with the topic ("Site Reliability Engineer" over a talk about course fees).
+ */
+export function seated<T extends { id: string; title: string }>(
+  cards: readonly T[],
+  session: { round?: string | null; plan?: { panel?: string[] } | null } | undefined,
+): T[] {
+  if (session?.round !== "discussion") return [...cards];
+  const lead = session.plan?.panel?.[0];
+  return cards.map((card) => ({ ...card, title: card.id === lead ? MODERATOR : IN_DISCUSSION }));
+}
+
+/** The rounds that are a conversation: there is nothing to write code for, so the room offers no code box. */
+const TALKED = new Set(["hr", "roleplay", "discussion"]);
+
+export function offersCode(session: { round?: string | null } | undefined): boolean {
+  return !TALKED.has(session?.round ?? "");
+}
+
 /** Where a planned session came from, for "Not now" and "Discard". */
 export function homeOf(session: { round?: string | null; jd_id: string | null } | undefined): string {
   return session?.round && session.jd_id ? `/mock/for/${session.jd_id}` : "/mock";

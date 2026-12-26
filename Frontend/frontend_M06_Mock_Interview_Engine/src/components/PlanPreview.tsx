@@ -35,7 +35,7 @@ import {
   useStart,
 } from "../api";
 import { trackSubtitle, trackTitle } from "../planCopy";
-import { homeOf, saidBy } from "../rounds";
+import { IN_DISCUSSION, MODERATOR, homeOf, saidBy, seated } from "../rounds";
 import type { PersonaCard, PlannedSegment } from "../types";
 import { Face } from "../ui/Face";
 import { keyRefusal } from "../startRefusal";
@@ -168,6 +168,8 @@ function panelRoles(
     .map((id) => byId.get(id))
     .filter((card): card is PersonaCard => card !== undefined)
     .map((card) => {
+      if (card.title === IN_DISCUSSION) return { card, role: "Has a view on the topic, and talks it over with you." };
+      if (card.title === MODERATOR) return { card, role: "Gives the topic, and asks you to sum up at the end." };
       const runs = live.filter((s) => s.persona_id === card.id);
       if (runs.length === 0) {
         const on = listed(middle.map((s) => s.title));
@@ -245,7 +247,7 @@ function SegmentRow({
         </p>
         <p className="mt-0.5 text-2xs text-ink-faint">
           {who && !dropped && `with ${who.name}, ${who.title} · `}
-          {others.length > 0 && `${listed(others.map((card) => card.name))} sitting in · `}
+          {others.length > 0 && `${listed(others.map((card) => card.name))} ${others[0]!.title === IN_DISCUSSION ? "in the discussion" : "sitting in"} · `}
           {minutes(segment.minutes)}
           {segment.question_budget > 0 &&
             ` · up to ${segment.question_budget} question${segment.question_budget === 1 ? "" : "s"}`}
@@ -316,7 +318,7 @@ export function PlanPreview({ sessionId }: { sessionId: string }) {
   const start = useStart(sessionId);
   const end = useEnd(sessionId);
   const personas = usePersonas();
-  const byId = new Map((personas.data ?? []).map((card) => [card.id, card]));
+  const byId = new Map(seated(personas.data ?? [], session.data).map((card) => [card.id, card]));
   const navigate = useNavigate();
 
   const built = session.data?.plan;
