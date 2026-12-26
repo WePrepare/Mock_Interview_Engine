@@ -76,10 +76,13 @@ class RoundWriter(StubLLM):
     """A model that also writes rounds: a batch for each time it is asked, and
     one question at a time where the bank could only repeat."""
 
-    def __init__(self, *batches, theme: str = "", fresh=(), fails: str | None = None, **kw):
+    def __init__(
+        self, *batches, theme: str = "", fresh=(), fails: str | None = None, work="technical", **kw
+    ):
         super().__init__([verdict(band="at", justification="held")] * 200, **kw)
         self.batches, self.fresh, self.theme, self.fails = list(batches), list(fresh), theme, fails
         self.written: list[dict] = []
+        self.work = work
         self.one: list[str] = []
 
     def structured(self, *, job, system, user, schema) -> LLMResult:
@@ -88,7 +91,7 @@ class RoundWriter(StubLLM):
             if self.fails:
                 return LLMResult(ok=False, reason=self.fails, job=job, model="stub")
             batch = self.batches.pop(0) if self.batches else []
-            data = {"theme": self.theme, "questions": batch}
+            data = {"work": self.work, "theme": self.theme, "questions": batch}
             return LLMResult(ok=True, data=data, job=job, tier="generation", model="stub")
         if job == llm.JOB_FRESH:
             self.one.append(user)
@@ -324,10 +327,22 @@ def test_a_discussion_has_three_people_in_it(db):
     assert [persona(s).name for s in speakers] == [q.asked_by.split(", ")[0] for q in told]
 
 
+@pytest.mark.parametrize("which", ["work", "case"])
+def test_a_job_about_people_is_asked_about_by_someone_who_works_with_people(db, which):
+    """26 Dec, live: a backend developer led a round on calling students, and "whom would you call
+    first" went down to "what steps would you take to present that project"."""
+    engine, row = begin(db, RoundWriter(batch(), work="people"), which=which, minutes=15)
+    plan = engine.plan(row.id).plan
+    assert plan.segments[0].kind == "behavioural"
+    assert "behavioural" in persona(plan.panel[0]).domain_bias
+    engine, row = begin(db, RoundWriter(batch(), work="technical"), which=which, minutes=15)
+    assert engine.plan(row.id).plan.segments[0].kind == "technical"
+
+
 def test_a_scene_never_asks_for_what_only_the_company_knows():
     """26 Dec, live: the notes marked a student down for not giving a payment plan nobody had told
     them about, and the parent being played said "we expect 4-5 hours a week"."""
-    assert "price, a discount, a payment plan" in " ".join(rounds.ROUNDS["roleplay"].brief.split())
+    assert "a price, a discount, a payment plan" in rounds.SYSTEM
     assert "You do not work for the company" in MOVE_RULES["in_part"]
     assert "never ask how it went" in MOVE_RULES["rung_people"]
 

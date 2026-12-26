@@ -93,6 +93,8 @@ class SessionState(BaseModel):
     #: its questions in order, each `{item, persona_id, again?}`. None is every other interview.
     round: str | None = None
     round_questions: list[dict] = Field(default_factory=list)
+    #: The posting's job is mostly about people (`rounds.Written.people`).
+    round_people: bool = False
     #: M04's pinned summary text (AC-4.13). The interviewer's cached prefix.
     profile_prefix: str = ""
     #: Concepts M04 wants answered again, most urgent first, as they stood at the start.
@@ -415,6 +417,7 @@ def _topics_seeded(s: SessionState, p: dict, _at: datetime) -> None:
 def _round_written(s: SessionState, p: dict, _at: datetime) -> None:
     """2026-12-26: the round's questions, written once when planning."""
     s.round_questions = list(p.get("questions") or [])
+    s.round_people = bool(p.get("people"))
 
 
 def _plan_set(s: SessionState, p: dict, _at: datetime) -> None:
