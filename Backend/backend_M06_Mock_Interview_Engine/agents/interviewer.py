@@ -238,8 +238,8 @@ TONE_RULES = {
         "The answer held. You may acknowledge it briefly and plainly (\"Okay.\", \"Right.\", "
         "\"That makes sense.\") — never effusively: no \"excellent\", \"perfect\", \"great answer\"."
     ),
-    "challenge": "Never praise the answer. Doubt about the reasoning is right here; contempt never is.",
-    "neutral": "Do not judge the answer either way: no praise, no verdict.",
+    "challenge": "Never praise the answer or open with \"Right.\". Doubt about the reasoning is right here; contempt never is.",
+    "neutral": "Do not judge the answer either way: no praise, no verdict, no \"Right.\".",
 }
 
 #: Words a quote is cut to before it is said back — spoken, a long quote is a

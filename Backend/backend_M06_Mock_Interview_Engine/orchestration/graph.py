@@ -64,7 +64,7 @@ from ..items import Item
 from ..ladder import LadderConfig, Outcome, decide
 from ..llm import LLMResult
 from ..personas import Persona
-from ..phrasebook import REACTIONS, goodbye
+from ..phrasebook import HEARD_WORDS, REACTIONS, goodbye
 from ..projection import project_for_interviewer
 from ..state import SessionState
 
@@ -180,6 +180,7 @@ PROBE_MOVES = frozenset(
         "probe_missing",
         "next_part",
         "give_time",
+        "acknowledge",
         "redirect_repeat",
         "resume_cut",
     }
@@ -312,12 +313,17 @@ def _question_to_repeat(state: SessionState) -> str:
     the hand-off with it — the first live run produced "That's a different
     question. Here's mine again. Okay, let's leave that there. Next question.
     Two keys hash to the same bucket." — so the turn keeps the question apart
-    from the words that introduced it.
+    from the words that introduced it. A follow-up the model wrote may still
+    open on a word about the last answer, and that goes too: "Here's mine
+    again. Okay. How would you address high variance?" (live run, 8 Dec).
     """
     turn = next((t for t in reversed(state.transcript) if t.role == "interviewer"), None)
     if turn is None:
         return ""
-    return turn.question_text or turn.text
+    question = turn.question_text or turn.text
+    while said := next((w for w in HEARD_WORDS if question.lower().startswith(f"{w} ")), None):
+        question = question[len(said) :].strip()
+    return question
 
 
 def pending_decision(s: StepState) -> dict | None:
@@ -1015,6 +1021,8 @@ def build(deps: Deps):
                     else lines.clarify_term_one.format(term=term)
                 )
                 utterance = Utterance(said, "template", question=repeat_q)
+        elif move.kind == "acknowledge":
+            utterance = Utterance(f"{lines.acknowledge} {repeat_q}", "template", question=repeat_q)
         elif move.kind == "redirect_once":
             utterance = Utterance(f"{lines.redirect} {repeat_q}", "template", question=repeat_q)
         elif move.kind == "answer_briefly":

@@ -22,6 +22,7 @@ top to bottom, every branch with its reason:
 
     abuse                 one neutral redirect, then a polite end (EC-6.4)
     a request             answer briefly · hint · rephrase · a moment to think
+    a personal remark     heard in one line, then the question again, once
     cut off               "you got cut off — you were saying?"
     ambiguous             clarify, once
     off the question      put it again once; then leave it (`avoided`)
@@ -92,6 +93,7 @@ RESTATING = frozenset(
         "clarify_term",
         "reoffer",
         "give_time",
+        "acknowledge",
         "resume_cut",
         "clarify",
         "redirect_once",
@@ -222,6 +224,14 @@ def decide(
         return _leave(depth, "gap:complete", "still not following after two rephrasings")
     if verdict.asks_for_time and "give_time" not in moves:
         return Outcome(Move(kind="give_time"), success=None, reason="asked for a moment")
+    if (
+        verdict.personal_remark
+        and category not in JUDGED_CATEGORIES
+        and "acknowledge" not in moves
+    ):
+        return Outcome(
+            Move(kind="acknowledge"), success=None, reason="said something about themselves"
+        )
     if ctx.cut_off and "resume_cut" not in moves:
         return Outcome(Move(kind="resume_cut"), success=None, reason="the answer was cut off")
     if "steelman" in moves:
