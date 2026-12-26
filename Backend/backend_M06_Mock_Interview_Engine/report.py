@@ -425,12 +425,20 @@ def _framing(state: SessionState, now: datetime) -> str:
     return "Here's how each question went."
 
 
-def _asked_by(state: SessionState, segment_index: int | None) -> str | None:
+def _asked_by(
+    state: SessionState, segment_index: int | None, speaker_id: str | None = None
+) -> str | None:
+    """Who put the question: whoever said it, where a round has several voices
+    (a discussion's notes named the moderator for every line, 2026-12-26)."""
     if state.plan is None or segment_index is None:
         return None
     segment = next((s for s in state.plan.segments if s.index == segment_index), None)
     if segment is None:
         return None
+    if state.round == "discussion":
+        said = persona(speaker_id if speaker_id in state.plan.panel else segment.persona_id)
+        moderates = said.id == segment.persona_id
+        return f"{said.name}, {'moderator' if moderates else 'in the discussion'}"
     who = persona(segment.persona_id)
     return f"{who.name}, {who.title}"
 
@@ -841,7 +849,7 @@ def build(
                     )
                     if final
                     else [],
-                    asked_by=_asked_by(state, p.get("segment_index")),
+                    asked_by=_asked_by(state, p.get("segment_index"), p.get("speaker_id")),
                     concept_id=item.get("concept_id"),
                     topic=item.get("label") or (names or {}).get(item.get("concept_id") or ""),
                     question_key=question_key(
@@ -1027,6 +1035,14 @@ def build(
             KeyPointCheck(statement=statement, covered=_covered(question.status, kp, checklist))
             for kp, statement in key_points.items()
         ]
+        if question.status_label == "Mostly correct" and question.key_points and all(
+            k.covered is False for k in question.key_points
+        ):
+            # "Mostly correct" over a list with nothing ticked (26 Dec, a discussion).
+            question.status_label = "Partly correct"
+            question.status_detail = (
+                "What you said held up, but the main points of a strong answer were not in it."
+            )
         if question.status == "partial" and question.key_points and all(
             k.covered is True for k in question.key_points
         ):

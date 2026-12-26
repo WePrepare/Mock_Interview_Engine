@@ -135,7 +135,7 @@ import { LiveCoding } from "@ai/m07";
 import { codingBufferId, codingRequestFromTurn, fencedAnswer, isCodingQuestion, problemOf } from "../coding";
 import { designAnswer, designUnavailableAnswer, designWorkspaceOf } from "../design";
 import { pastedIn } from "../pasted";
-import { offersCode } from "../rounds";
+import { offersCode, seated } from "../rounds";
 import { DesignRoom } from "./DesignRoom";
 import { useInterviewStream } from "../stream";
 import { announcement } from "../announce";
@@ -1775,9 +1775,11 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
   }, [liveDrill, sessionId]);
   // FR-6.3: who is on the panel, by the persona files' own cards.
   const personaCards = usePersonas();
+  const round = data?.round;
+  const plan = data?.plan;
   const cards = useMemo(
-    () => new Map((personaCards.data ?? []).map((card) => [card.id, card])),
-    [personaCards.data],
+    () => new Map(seated(personaCards.data ?? [], { round, plan }).map((card) => [card.id, card])),
+    [personaCards.data, round, plan],
   );
   const panel = useMemo(() => {
     // The plan's panel (anyone sitting in included), then whoever a re-plan

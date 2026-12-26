@@ -215,7 +215,9 @@ MOVE_RULES = {
     "in_part": (
         "The student is doing their job with you. Reply to what they just said. If they asked you "
         "something, answer it first, in a few words: you may make up ordinary facts about yourself. "
-        "Then ask, or doubt, the one thing this person really would after hearing that. {own}Never "
+        "You do not work for the company: you cannot say what it offers, asks for or charges, only "
+        "wonder about it. Then ask, or doubt, the one thing this person really would after hearing "
+        "that. {own}Never "
         "speak like an interviewer: do not ask them to explain, rephrase or take another look, and "
         "do not say what they should be saying to you."
     ),
@@ -226,7 +228,8 @@ MOVE_RULES = {
     ),
     "rung_people": (
         "{credit}Ask one more thing about what they just told you. {own}Ask about {angle}; when it "
-        "isn't about something that happened, ask for one real example from their own life. Never "
+        "isn't about something that happened, ask for one real example from their own life. What "
+        "they say they WOULD do has not happened: never ask how it went. Never "
         "ask for a theory, a principle or why something works in general, never about their family, "
         "and never for anything they have already told you above. Short, plain words, the way a "
         "person says it aloud: no business jargon."

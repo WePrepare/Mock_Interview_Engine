@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { homeOf, jobTitle, offersCode, practisedLine, saidBy } from "./rounds";
+import { homeOf, jobTitle, offersCode, practisedLine, saidBy, seated } from "./rounds";
 
 describe("the words on a job's practice page", () => {
   it("counts in words a person would use", () => {
@@ -28,6 +28,17 @@ describe("the words on a job's practice page", () => {
     expect(homeOf({ round: "hr", jd_id: "j1" })).toBe("/mock/for/j1");
     expect(homeOf({ round: null, jd_id: "j1" })).toBe("/mock");
     expect(homeOf(undefined)).toBe("/mock");
+  });
+
+  it("introduces people in a discussion by their part in it, and by their job everywhere else", () => {
+    const cards = [
+      { id: "a", title: "Site Reliability Engineer" },
+      { id: "b", title: "Senior Java Developer" },
+    ];
+    const titles = (round: string | null) => seated(cards, { round, plan: { panel: ["a", "b"] } }).map((c) => c.title);
+    expect(titles("discussion")).toEqual(["Moderator", "In the discussion"]);
+    expect(titles("hr")).toEqual(["Site Reliability Engineer", "Senior Java Developer"]);
+    expect(seated(cards, undefined)).toEqual(cards);
   });
 
   it("offers a code box wherever a question could want code, and not in a round that is only talk", () => {

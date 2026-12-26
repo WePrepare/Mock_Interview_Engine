@@ -38,7 +38,7 @@ from .llm import JOB_FRESH, JOB_ROUND, LLM, LLMResult, limited_for
 from .memory import DIFFICULT, question_key
 from .models import InterviewSession, QuestionAttempt, SessionEvent
 
-PROMPT_VERSION = "round-3"
+PROMPT_VERSION = "round-4"
 #: Who speaks in a group discussion (`Item.playing`).
 IN_GROUP = "another student in this group discussion, with a view of your own"
 #: What `InterviewSession.source_module` says for one of these: the posting is M02's.
@@ -122,8 +122,11 @@ ROUNDS: dict[str, Round] = {
                 "one continues the SAME conversation and is only what that person says to the "
                 "candidate, in their own words: a doubt, an objection, a harder request. Each "
                 "`follow_up` is that person speaking too, never a question the candidate would ask "
-                "them. `points` say how a good answer treats this person, and that it promises "
-                "nothing the candidate can't be sure of. The last "
+                "them. `points` say how a good answer treats this person: what it notices, asks, "
+                "admits or agrees as a next step, and that it promises nothing. The candidate is new "
+                "and knows only the POSTING. So where this person asks about a price, a discount, a "
+                "payment plan, a course's contents, a result, a policy or a success story, the point "
+                "is 'Says they will find out, and by when', never that they give it. The last "
                 "question steps out of the part and asks what the candidate would do differently "
                 "next time."
             ),
@@ -174,7 +177,9 @@ ROUNDS: dict[str, Round] = {
                 "gives the topic and asks the candidate to open. Each one after it is spoken by "
                 "another participant, who takes a clear side with a reason, or builds on or "
                 "disagrees with a view that is common on this topic, and then turns to the "
-                "candidate. Do not claim that the candidate said anything. The last is the "
+                "candidate. Do not claim that the candidate said anything. `points` say what a good "
+                "speaker does at that moment, on this topic: takes a side with a reason, brings an "
+                "example, answers the other person's worry, offers a way that serves both sides. The last is the "
                 "moderator's: it asks the candidate to sum up the discussion in half a minute."
             ),
             others=2,

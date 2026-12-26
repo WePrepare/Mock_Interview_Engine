@@ -62,6 +62,18 @@ def test_a_correct_answer_is_correct_and_its_points_are_marked_covered(db):
     assert q.status_qualifier is None
 
 
+def test_nothing_ticked_is_never_mostly_correct(db):
+    """26 Dec, live: "Mostly correct" over three points that each said "not covered"."""
+    short = verdict(category="correct_incomplete", key_points_missing=["kp1", "kp2"])
+    q = first(db, short, short, short, answers=["Linear.", "One pass.", "Constant work."])
+    assert [p.covered for p in q.key_points] == [False, False]
+    assert (q.status, q.status_label) == ("partial", "Partly correct")
+
+    some = verdict(category="correct_incomplete", key_points_missing=["kp2"])
+    q = first(db, some, some, some, answers=["Linear.", "One pass.", "Constant work."])
+    assert q.status_label == "Mostly correct"
+
+
 def test_a_vague_answer_is_vague_not_correct(db):
     q = first(db, VAGUE, VAGUE, VAGUE, answers=["It is efficient.", "It is fast.", "Optimised."])
     assert q.status == "vague"

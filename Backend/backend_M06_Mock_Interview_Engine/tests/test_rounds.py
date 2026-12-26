@@ -15,15 +15,17 @@ from datetime import UTC, datetime
 
 import pytest
 
-from backend_M06_Mock_Interview_Engine import adapters, items, llm, rounds, store
+from backend_M06_Mock_Interview_Engine import adapters, items, llm, report, rounds, store
 from backend_M06_Mock_Interview_Engine import engine as engine_module
 from backend_M06_Mock_Interview_Engine.adapters.fixtures import (
     FixtureCoveragePlanner,
     LocalQuestions,
 )
+from backend_M06_Mock_Interview_Engine.agents.interviewer import ANGLE_TEXT, MOVE_RULES
 from backend_M06_Mock_Interview_Engine.contracts import SessionStatus
 from backend_M06_Mock_Interview_Engine.llm import LLMResult
 from backend_M06_Mock_Interview_Engine.models import QuestionAttempt
+from backend_M06_Mock_Interview_Engine.personas import persona
 from backend_M06_Mock_Interview_Engine.report import NOT_SCORED, WRITTEN_NOT_SCORED
 
 from .stubs import BankQuestions, NoClaims, StubLLM, scored_rows, verdict
@@ -315,6 +317,19 @@ def test_a_discussion_has_three_people_in_it(db):
     speakers = [t.speaker_id for t in new_questions(state)]
     assert speakers[0] == state.plan.panel[0]
     assert len(set(speakers)) == 3, speakers
+    # The notes say who put each question, and what they were there for.
+    told = report.build(state, store.events_for(db, row.id), engine.clock()).questions
+    parts = [q.asked_by.split(", ")[1] for q in told]
+    assert (parts[0], parts[1]) == ("moderator", "in the discussion"), parts
+    assert [persona(s).name for s in speakers] == [q.asked_by.split(", ")[0] for q in told]
+
+
+def test_a_scene_never_asks_for_what_only_the_company_knows():
+    """26 Dec, live: the notes marked a student down for not giving a payment plan nobody had told
+    them about, and the parent being played said "we expect 4-5 hours a week"."""
+    assert "price, a discount, a payment plan" in " ".join(rounds.ROUNDS["roleplay"].brief.split())
+    assert "You do not work for the company" in MOVE_RULES["in_part"]
+    assert "never ask how it went" in MOVE_RULES["rung_people"]
 
 
 def test_half_a_scene_is_never_joined_to_half_of_another(db):
@@ -519,7 +534,6 @@ def test_the_goal_line_says_how_many_it_left_unnamed():
 
 def test_a_people_round_asks_about_what_they_did_never_the_theory():
     from backend_M06_Mock_Interview_Engine import difficulty
-    from backend_M06_Mock_Interview_Engine.agents.interviewer import ANGLE_TEXT, MOVE_RULES
     from backend_M06_Mock_Interview_Engine.phrasebook import ANGLE_RUNGS
 
     used: list[str] = []
