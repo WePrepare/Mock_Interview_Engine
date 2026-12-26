@@ -501,3 +501,17 @@ def test_the_notes_say_it_has_no_score(db):
     play(engine, row)
     assert NOT_SCORED["written"] == WRITTEN_NOT_SCORED
     assert not [r for r in scored_rows(db, row.id) if r.question_id], "nothing is sent to be scored"
+
+
+def test_the_goal_line_says_how_many_it_left_unnamed():
+    from datetime import date
+
+    from backend_M06_Mock_Interview_Engine import report
+
+    ids = ["sql", "hashing", "trees", "graphs"]
+    goal = {"title": "Analyst", "competencies": [{"concept_id": i, "name": i.title()} for i in ids]}
+    asked = [(i, i) for i in ids]
+    four = report.goal_line({"goals": [goal]}, asked, date(2026, 12, 26))
+    assert "about 4 of the 4 topics" in four and "(Sql, Hashing, Trees and 1 more)" in four
+    three = report.goal_line({"goals": [goal]}, asked[:3], date(2026, 12, 26))
+    assert "(Sql, Hashing, Trees)" in three
