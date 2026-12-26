@@ -576,3 +576,43 @@ def test_nobody_is_asked_about_their_family(line):
     from backend_M06_Mock_Interview_Engine.agents.guard import screen
 
     assert not screen(line, "neutral").ok
+
+
+@pytest.mark.parametrize(
+    "kind", ["clarify", "challenge", "answer_briefly", "ask_evidence", "simplify"]
+)
+def test_someone_playing_a_part_replies_as_that_person(kind):
+    from backend_M06_Mock_Interview_Engine.contracts import Move, ProbeLadderState
+    from backend_M06_Mock_Interview_Engine.ladder import Outcome, in_part
+
+    judged = Outcome(move=Move(kind=kind), success=False, quality=0.4, break_depth=1)
+    fresh = ProbeLadderState(concept_id="")
+    said = in_part(judged, fresh, turns=2)
+    assert (said.move.kind, said.move.angle, said.move.depth) == ("rung", "in_part", 1)
+    assert said.break_depth is None and said.quality == 0.4  # still in the notes
+    done = ProbeLadderState(concept_id="", depth=2, moves=["rung", "rung"])
+    assert in_part(judged, done, turns=2).move.kind == "move_on"
+
+
+@pytest.mark.parametrize(
+    "kind", ["end_session", "redirect_conduct", "give_time", "acknowledge", "move_on"]
+)
+def test_some_things_are_said_out_of_the_part(kind):
+    from backend_M06_Mock_Interview_Engine.contracts import Move, ProbeLadderState
+    from backend_M06_Mock_Interview_Engine.ladder import Outcome, in_part
+
+    outcome = Outcome(move=Move(kind=kind), success=None)
+    assert in_part(outcome, ProbeLadderState(concept_id=""), turns=2) is outcome
+
+
+def test_the_judge_knows_a_question_to_the_customer_is_part_of_the_job():
+    from dataclasses import replace
+
+    from backend_M06_Mock_Interview_Engine.agents.strategist import user_message
+    from backend_M06_Mock_Interview_Engine.items import Item
+
+    asked, said = "Why should I enrol?", "What do you study?"
+    plain = Item(stem=asked, source="written")
+    scene = user_message(replace(plain, playing="a doubtful student"), 0, asked, said)
+    assert "speaks as a doubtful student" in scene and "IS an answer" in scene
+    assert "SCENE" not in user_message(plain, 0, asked, said)

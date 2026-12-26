@@ -462,6 +462,8 @@ ANGLE_RUNGS: dict[str, str] = {
     "their_reason": "Why did you do it that way?",
     "result": "What came of it, and how could you tell?",
     "again": "What would you do differently next time?",
+    "in_part": "I see. I'm still not sure, though. What would you say to that?",
+    "in_group": "I see it a little differently. What makes you so sure of your side?",
     "mechanism": "What is actually happening underneath that makes it work?",
     "edge_case": "What happens at the edges — an empty input, or an extreme one?",
     "failure": "What breaks first if that goes wrong, and what happens then?",

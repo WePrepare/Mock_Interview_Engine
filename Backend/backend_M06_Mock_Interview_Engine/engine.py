@@ -402,8 +402,8 @@ def retry_allowed(state: SessionState) -> bool:
     for a retry itself — the second attempt is the last one."""
     if state.kind == SessionKind.drill.value or not mode_config(state.mode).retry_allowed:
         return False
-    if state.ladder_is_retry:
-        return False
+    if state.ladder_is_retry or (state.current_item or {}).get("playing"):
+        return False  # nobody offers "another go" in the middle of a role play
     asked = state.open_question_turn()
     return asked is not None and str(asked.turn_id) not in state.retried
 

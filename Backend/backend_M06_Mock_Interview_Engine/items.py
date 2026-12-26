@@ -80,7 +80,8 @@ class Item:
     #: What the screen needs to open that workspace (`design`: the embeddable canvas URL
     #: and M08's session id). None for a spoken question.
     workspace: dict[str, Any] | None = None
-    #: Who the interviewer is playing in a role play, so a follow-up stays in the part.
+    #: Who the interviewer is playing in a role play or a discussion, so a
+    #: follow-up stays in the part.
     playing: str = ""
 
     @property

@@ -39,6 +39,8 @@ from .memory import DIFFICULT, question_key
 from .models import InterviewSession, QuestionAttempt, SessionEvent
 
 PROMPT_VERSION = "round-3"
+#: Who speaks in a group discussion (`Item.playing`).
+IN_GROUP = "another student in this group discussion, with a view of your own"
 #: What `InterviewSession.source_module` says for one of these: the posting is M02's.
 SOURCE_MODULE = "M02"
 #: The interview planned from the whole posting, by M02 and the question bank.
@@ -405,7 +407,7 @@ def write(
             # One conversation: half of one joined to half of another is neither.
             kept = []
         theme = _clean(data.get("theme")) if not theme or chosen.scene else theme
-        playing = ""
+        playing = IN_GROUP if chosen.id == "discussion" else ""
         if chosen.id == "roleplay" and theme:
             theme = playing = _someone(theme)
             _announce(fresh, theme)
@@ -427,7 +429,11 @@ def write(
         return Written("", list(offered[:count]), calls)
     if len(kept) < MIN_QUESTIONS:
         raise RoundUnwritten(_why(calls[-1] if calls else None))
-    return Written(theme[:90], [item for _, item in kept[:count]], calls)
+    items = [item for _, item in kept[:count]]
+    if chosen.scene and len(kept) <= count:
+        # The last line steps out of the scene: what they would do differently, or the summing up.
+        items[-1] = replace(items[-1], playing="")
+    return Written(theme[:90], items, calls)
 
 
 def _why(last: LLMResult | None) -> str:

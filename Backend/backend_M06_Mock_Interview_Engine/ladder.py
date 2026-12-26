@@ -63,7 +63,7 @@ from __future__ import annotations
 
 import random
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import difficulty
 from .contracts import (
@@ -522,6 +522,52 @@ def decide(
     )
 
 
+#: Said by the interviewer as themselves even while they play somebody: about the
+#: student's conduct, their connection, a request for time, or how they feel.
+OUT_OF_PART = frozenset(
+    {
+        "end_session",
+        "redirect_conduct",
+        "give_time",
+        "resume_cut",
+        "rephrase",
+        "acknowledge",
+        "hint",
+    }
+)
+
+
+def in_part(
+    outcome: Outcome, ladder: ProbeLadderState, *, turns: int, angle: str = "in_part"
+) -> Outcome:
+    """What someone playing a part does with an answer: replies as that person.
+
+    A role play is not a question with a right answer. On the live app (26 Dec)
+    a student playing the salesperson asked the customer what they studied, and
+    the customer said "Could you say that a little differently?"; an honest
+    offer got "I'm not sure that's right". How the answer was judged still goes
+    in the notes.
+    """
+    move = outcome.move
+    if move.kind in OUT_OF_PART or outcome.conduct or move.kind == "move_on":
+        return outcome
+    if ladder.moves.count("rung") >= turns:
+        return replace(
+            outcome,
+            move=Move(kind="move_on"),
+            left=outcome.left or "held",
+            reason="in the part: the next thing this person says",
+        )
+    return replace(
+        outcome,
+        move=Move(kind="rung", depth=ladder.depth + 1, angle=angle, tone="credit"),
+        break_depth=None,
+        ceiling=None,
+        left=None,
+        reason="in the part: replied as that person",
+    )
+
+
 def _leave(
     depth: int,
     left: str,
@@ -630,4 +676,4 @@ def _legacy(
     )
 
 
-__all__ = ["ASSISTING", "Context", "LadderConfig", "Outcome", "Part", "decide"]
+__all__ = ["ASSISTING", "Context", "LadderConfig", "Outcome", "Part", "decide", "in_part"]
