@@ -125,6 +125,13 @@ _ASSENT_RE = re.compile(
     r"\b((that'?s|that\s+is|you'?re|you\s+are)\s+(quite\s+)?(right|correct)|right\s+answer)\b",
     re.I,
 )
+#: A line that opens by agreeing. After an answer that held, a word of assent;
+#: over one that was wrong or thin it says "yes" to it (26 Dec: "Right. Which
+#: hyperparameters…" after a student named one that does not exist).
+_AGREES_RE = re.compile(
+    r"^\W*(right|very\s+good|good|nice|nicely\s+put|makes\s+sense|that\s+makes\s+sense)\s*[.,!;:—–-]",
+    re.I,
+)
 
 
 @dataclass(frozen=True)
@@ -140,7 +147,8 @@ def screen(text: str, tone: str = "neutral") -> Screened:
     followed until 2026-10-22, and still the rule for every structural line.
     `credit` — after an answer that held: a brief, plain acknowledgement
     ("Right.", "That makes sense.") and no doubt. `challenge` — after an
-    error: doubt about the reasoning, pointed at, and no praise. Rudeness,
+    error: doubt about the reasoning, pointed at, and no praise. Only after an
+    answer that held may a line open by agreeing ("Right."). Rudeness,
     personal questions, effusive praise and verdicts on the person are
     refused in every tone.
     """
@@ -154,6 +162,8 @@ def screen(text: str, tone: str = "neutral") -> Screened:
         return Screened(False, f"telegraphs a verdict: {match.group(0)!r}")
     if match := _JUDGES_RE.search(text):
         return Screened(False, f"judges the student: {match.group(0)!r}")
+    if tone != "credit" and (match := _AGREES_RE.search(said)):
+        return Screened(False, f"agrees with an answer that did not hold: {match.group(0)!r}")
     if tone == "neutral":
         if match := _TELEGRAPH_RE.search(text) or _DOUBT_RE.search(text):
             return Screened(False, f"telegraphs a verdict: {match.group(0)!r}")

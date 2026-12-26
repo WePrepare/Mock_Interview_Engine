@@ -297,6 +297,9 @@ MoveKind = Literal[
     "next_part",
     #: "Give me a second" — given, and nothing judged.
     "give_time",
+    #: "My last interview did not go well": heard, in one line, then the same
+    #: question again. Once a question; nothing judged.
+    "acknowledge",
     #: The same answer again to a different follow-up: what is being asked now.
     "redirect_repeat",
     #: The answer was cut off (connection, mic): asked to finish it.
@@ -504,6 +507,9 @@ class StrategistVerdict(BaseModel):
     #: quote reaches the interviewer.
     error_quote: str | None = None
     error_note: str | None = None
+    #: strategist-7: something they said that is not true, in their words —
+    #: asked for apart from `error_quote`, which may quote what was only vague.
+    false_claim: str | None = None
     #: A claim with nothing behind it, in their words.
     unsupported_quote: str | None = None
     #: The EARLIER statement this answer contradicts, in their words.
@@ -519,6 +525,8 @@ class StrategistVerdict(BaseModel):
     partial_recall: bool = False
     #: "Give me a moment to think."
     asks_for_time: bool = False
+    #: Says how they feel, or how something went for them, instead of answering.
+    personal_remark: bool = False
     #: Goes correctly beyond what was asked.
     beyond: bool = False
 

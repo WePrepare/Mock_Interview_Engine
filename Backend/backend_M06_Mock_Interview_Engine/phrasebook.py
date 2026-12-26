@@ -40,6 +40,9 @@ class Lines:
     #: fault is the line's, not the student's, and the line says so.
     didnt_catch: str
     redirect: str
+    #: Said to "my last interview did not go well", before the question again
+    #: (26 Dec): a live panel answered it "That's a different question."
+    acknowledge: str
     answer_briefly: str
     defer_to_report: str
     drill_open: str
@@ -172,6 +175,7 @@ LINES: dict[Register, Lines] = {
         clarify="Could you say that a little differently? I want to make sure I follow.",
         didnt_catch="Sorry — I didn't quite catch that. Could you say it again?",
         redirect="I think that answers a slightly different question — let me put mine again.",
+        acknowledge="Thank you for telling me. Let's take this one slowly.",
         answer_briefly="Good question — happy to talk about that at the end. Back to this one:",
         defer_to_report="I'll walk you through it in the report afterwards.",
         drill_open="Let's practise defending one line from your resume. Two minutes, no score.",
@@ -246,6 +250,7 @@ LINES: dict[Register, Lines] = {
         clarify="Can you rephrase that?",
         didnt_catch="Sorry, I didn't catch that. Could you say it again?",
         redirect="That's a different question. Here's mine again.",
+        acknowledge="Thank you for telling me. Take your time with this one.",
         answer_briefly="We can come back to that at the end. On this one:",
         defer_to_report="The report will walk through it.",
         drill_open="We'll go through one claim from your resume. Two minutes, not scored.",
@@ -316,6 +321,7 @@ LINES: dict[Register, Lines] = {
         clarify="Say that again, more precisely.",
         didnt_catch="Didn't catch that. Again?",
         redirect="That's not what I asked.",
+        acknowledge="Okay. Take your time with this one.",
         answer_briefly="Later. On this:",
         defer_to_report="The report covers it.",
         drill_open="One claim from your resume. Two minutes. Not scored.",
@@ -624,12 +630,23 @@ def lines(register: Register = "neutral") -> Lines:
     return LINES[register]
 
 
+#: Every short word an interviewer may say on hearing an answer, "Right." (the
+#: model's own, `interviewer.TONE_RULES`) included. None is part of a question.
+HEARD_WORDS = frozenset(
+    w.lower()
+    for table in (ACKNOWLEDGEMENTS, CREDIT, BACKCHANNELS)
+    for words in table.values()
+    for w in words
+) | {"right."}
+
+
 __all__ = [
     "ACKNOWLEDGEMENTS",
     "ANGLE_RUNGS",
     "BACKCHANNELS",
     "CREDIT",
     "GENERIC_RUNGS",
+    "HEARD_WORDS",
     "REACTIONS",
     "REACTION_TONE",
     "LINES",

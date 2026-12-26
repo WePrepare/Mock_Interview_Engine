@@ -89,7 +89,7 @@ def test_a_model_verdict_is_parsed_and_its_key_points_filtered():
     assert decision.verdict.source == "model"
     assert decision.verdict.band == "below"
     assert decision.verdict.key_points_missing == ["kp1"]
-    assert decision.call is not None and decision.call.prompt_version == "strategist-6"
+    assert decision.call is not None and decision.call.prompt_version == "strategist-7"
 
 
 HEDGE = "Honestly I'm not sure about the assumptions. I think it just needs a good hash function?"

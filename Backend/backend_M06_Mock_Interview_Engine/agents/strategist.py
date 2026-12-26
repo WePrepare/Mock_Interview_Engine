@@ -64,13 +64,21 @@ from .guard import rule_screen
 #: back on "I'm not sure" and the notes said to revisit an idea nobody had
 #: stated. And `correct_incomplete` came back with nothing missing, twice,
 #: which left the ladder no point to ask about.
-PROMPT_VERSION = "strategist-6"
+#: strategist-7 (2026-12-26): what they SAID that is false is asked for on its
+#: own, first. A student named the learning rate as a random forest setting; the
+#: judge wrote "learning rate is not a random forest hyperparameter" and still
+#: filed the answer as right but incomplete, so the panel said "Right." and
+#: built on it. `error_quote` could not tell the two apart: of six right
+#: answers that carried one, five quoted something merely left unsaid.
+PROMPT_VERSION = "strategist-7"
 
 SYSTEM = """You are ProbeStrategist inside a mock technical interview. You judge ONE answer so the interviewer can react to it the way a good human interviewer would: push back on an error, ask for the mechanism behind a vague term, ask how a claim was measured, go deeper on a strong answer. You never talk to the candidate.
 
 Judge the answer against WHAT THE INTERVIEWER JUST ASKED. At probe depth 0 that is the question itself. Above 0 it is a follow-up, and the listed points describe the original question: an answer that only restates an earlier answer without addressing the follow-up has not answered it. EARLIER IN THIS QUESTION shows what the candidate already said: an answer that fixes an earlier mistake is a correction, and one that contradicts an earlier statement is a contradiction.
 
-category — exactly one:
+false_claim — decide this first: the candidate's own words, verbatim, at most 15 words, where they state something that is not true; "" if nothing they said is false. Check every cause, direction and number, and every method, setting or property they name: one that does not belong to the thing being discussed is false, however fluent the sentence is. Something left out, thin, unproven, informal, or garbled by speech recognition is not false. If you are not certain it is false, "".
+
+category — exactly one. When false_claim is not empty it is partial or incorrect:
 - correct: right, and covers what was asked. A short answer can be correct. A valid approach that differs from the listed points is correct.
 - correct_incomplete: nothing it says is wrong, but it misses something important that was asked. Its key_points_missing names what it misses.
 - partial: some of it is right and a material part of it is wrong.
@@ -95,6 +103,7 @@ self_corrected: true if the candidate noticed and fixed their own mistake within
 challenges_question: true if the candidate says the question's premise is flawed. challenge_valid: true if they are right.
 partial_recall: true if they clearly know the idea but cannot recall one specific detail (a name, a number, the syntax).
 asks_for_time: true if they ask for a moment to think instead of answering.
+personal_remark: true if instead of answering they say how they feel or how something went for them ("I'm really nervous", "my last interview went badly"). Then the category is non_answer, never off_question.
 beyond: true if the answer correctly goes beyond what was asked.
 ambiguous: true only together with category ambiguous.
 off_question: true only together with category off_question.
@@ -127,6 +136,7 @@ SCHEMA: dict = {
     "type": "object",
     "additionalProperties": False,
     "required": [
+        "false_claim",
         "category",
         "severity",
         "confidence",
@@ -141,6 +151,7 @@ SCHEMA: dict = {
         "challenge_valid",
         "partial_recall",
         "asks_for_time",
+        "personal_remark",
         "beyond",
         "ambiguous",
         "off_question",
@@ -151,6 +162,8 @@ SCHEMA: dict = {
         "key_points_missing",
     ],
     "properties": {
+        # First, so it is decided before the category is.
+        "false_claim": {"type": "string"},
         "category": {"type": "string", "enum": CATEGORIES},
         "severity": {"type": "string", "enum": ["none", "minor", "material", "fundamental"]},
         "confidence": {"type": "number"},
@@ -165,6 +178,7 @@ SCHEMA: dict = {
         "challenge_valid": {"type": "boolean"},
         "partial_recall": {"type": "boolean"},
         "asks_for_time": {"type": "boolean"},
+        "personal_remark": {"type": "boolean"},
         "beyond": {"type": "boolean"},
         "ambiguous": {"type": "boolean"},
         "off_question": {"type": "boolean"},
@@ -415,6 +429,7 @@ def parse_verdict(data: dict, item: Item, *, latency_ms: int = 0) -> StrategistV
         data["ambiguous"] = category == "ambiguous"
         data["off_question"] = category == "off_question"
     for key in (
+        "false_claim",
         "error_quote",
         "error_note",
         "unsupported_quote",
@@ -434,6 +449,18 @@ def parse_verdict(data: dict, item: Item, *, latency_ms: int = 0) -> StrategistV
         data.update(category=category, severity="none", error_quote=None, error_note=None)
         data["band"], data["justification"] = legacy_fields(
             category, "none", bool(data.get("beyond"))
+        )
+    false_claim = data.get("false_claim")
+    if false_claim and _DONT_KNOW.search(false_claim):
+        false_claim = data["false_claim"] = None
+    if false_claim and category in ("correct", "correct_incomplete", "vague"):
+        # It called the answer right, or only thin, and named something false in
+        # it. The panel points at that once, lightly, and never says "Right."
+        # over it (strategist-7).
+        category = "partial"
+        data.update(category=category, severity="minor", error_quote=false_claim)
+        data["band"], data["justification"] = legacy_fields(
+            category, "minor", bool(data.get("beyond"))
         )
     if category is not None and category not in MISCONCEIVED:
         # Only something wrong that was said shows a false belief; a gap is
