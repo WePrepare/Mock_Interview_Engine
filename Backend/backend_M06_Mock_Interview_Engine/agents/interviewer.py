@@ -26,6 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from ..contracts import Move
+from ..difficulty import PEOPLE
 from ..items import Item
 from ..llm import JOB_INTERVIEWER, LLM, LLMResult
 from ..phrasebook import ANGLE_RUNGS, REACTION_TONE, REACTIONS, Lines
@@ -49,7 +50,9 @@ from .guard import leaks, names_a_point, screen
 #: Told only that, it found new false premises, so a deeper question nobody
 #: wrote is now one open case ("Suppose ... what does that do to ..., if
 #: anything?"), about things already named in the conversation.
-PROMPT_VERSION = "interviewer-6"
+#: interviewer-7 (2026-12-26): in an HR or behavioural round a follow-up is
+#: about what the student did, never the theory of it.
+PROMPT_VERSION = "interviewer-7"
 
 #: Slack over the persona's budget before a line is refused as too long.
 WORD_SLACK = 10
@@ -167,6 +170,11 @@ ANGLE_TEXT = {
     "implementation": "how they actually implemented it",
     "decision": "why they chose that approach over the alternatives",
     "measurement": "how they measured or verified it",
+    # `difficulty.PEOPLE`
+    "their_part": "one moment of it: what exactly they said or did, and how the other person took it",
+    "their_reason": "why they chose to do it that way",
+    "result": "what came of it, and how they could tell",
+    "again": "what they would do differently next time",
 }
 
 #: How a deeper question is asked when nobody wrote one. An open case takes
@@ -191,6 +199,13 @@ SEVERITY_TEXT = {
 }
 
 MOVE_RULES = {
+    "rung_people": (
+        "{credit}Ask one more thing about what they just told you. {own}Ask about {angle}; when it "
+        "isn't about something that happened, ask for one real example from their own life. Never "
+        "ask for a theory, a principle or why something works in general, never about their family, "
+        "and never for anything they have already told you above. Short, plain words, the way a "
+        "person says it aloud: no business jargon."
+    ),
     "rung": (
         "{credit}Go one level deeper on the same question with {angle}. Ground it in what they "
         "just said. {own}It must be harder than what was asked before, about the same subject. "
@@ -453,7 +468,8 @@ class Interviewer:
             move, register=view.persona_register, item=item, asked=asked, openers=openers, seed=seed
         )
         fallback = Utterance(template, "template", question=template)
-        rule = MOVE_RULES.get(move.kind)
+        people = move.kind == "rung" and move.angle in PEOPLE
+        rule = MOVE_RULES.get("rung_people" if people else move.kind)
         if rule is None:
             fallback.fallback_reason = "a move no model phrases"
             return fallback
@@ -468,7 +484,12 @@ class Interviewer:
         own = item.follow_ups.get(move.depth or 0) if move.kind == "rung" else None
         move_rule = rule.format(
             angle=ANGLE_TEXT.get(move.angle or "mechanism", ANGLE_TEXT["mechanism"]),
-            own=f'Base it on this follow-up, adapted: "{own}". ' if own else OPEN_RUNG,
+            own=f'Base it on this follow-up, adapted: "{own}". '
+            + ("If they have answered that already, leave it. " if people else "")
+            if own
+            else ""
+            if people
+            else OPEN_RUNG,
             focus=_short(move.focus, 20) or "(their last answer)",
             severity=SEVERITY_TEXT.get(move.severity, SEVERITY_TEXT["material"]),
             credit=(

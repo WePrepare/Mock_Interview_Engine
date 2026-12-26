@@ -515,3 +515,64 @@ def test_the_goal_line_says_how_many_it_left_unnamed():
     assert "about 4 of the 4 topics" in four and "(Sql, Hashing, Trees and 1 more)" in four
     three = report.goal_line({"goals": [goal]}, asked[:3], date(2026, 12, 26))
     assert "(Sql, Hashing, Trees)" in three
+
+
+def test_a_people_round_asks_about_what_they_did_never_the_theory():
+    from backend_M06_Mock_Interview_Engine import difficulty
+    from backend_M06_Mock_Interview_Engine.agents.interviewer import ANGLE_TEXT, MOVE_RULES
+    from backend_M06_Mock_Interview_Engine.phrasebook import ANGLE_RUNGS
+
+    used: list[str] = []
+    for level in (0, 1, -1, 2):
+        used.append(difficulty.angle_for(level, used, people=True))
+    assert tuple(used) == difficulty.PEOPLE
+    assert difficulty.angle_for(0, []) == "mechanism"  # a technical round still goes underneath
+    assert set(difficulty.PEOPLE) <= set(ANGLE_TEXT) & set(ANGLE_RUNGS)
+    assert "Never ask for a theory" in MOVE_RULES["rung_people"].replace("\n", " ")
+
+
+@pytest.mark.parametrize(
+    ("kind", "extra", "people"),
+    [
+        ("behavioural", {}, True),
+        ("technical", {}, False),
+        ("behavioural", {"playing": "a father"}, False),
+        ("behavioural", {"source": "m01_probe"}, False),
+    ],
+)
+def test_which_rounds_are_about_people(kind, extra, people):
+    from types import SimpleNamespace
+
+    from backend_M06_Mock_Interview_Engine import engine
+
+    state = SimpleNamespace(
+        mode="practice",
+        kind="mock",
+        track=None,
+        extra_depth_segment=None,
+        current_segment=0,
+        current_item={"source": "written", **extra},
+        ladder_is_retry=False,
+        transcript=[],
+        plan=SimpleNamespace(segments=[SimpleNamespace(index=0, kind=kind)]),
+    )
+    who = SimpleNamespace(max_generic_rungs=1, max_depth=3, hints_available=True)
+    keep = engine.speaker
+    engine.speaker = lambda _state: who
+    try:
+        assert engine.ladder_config(state).people is people
+    finally:
+        engine.speaker = keep
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Do you have any family commitments that could affect the training?",
+        "Tell me about your family background.",
+    ],
+)
+def test_nobody_is_asked_about_their_family(line):
+    from backend_M06_Mock_Interview_Engine.agents.guard import screen
+
+    assert not screen(line, "neutral").ok

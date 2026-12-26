@@ -394,7 +394,7 @@ class Move(BaseModel):
     other: str | None = None
     #: For a rung: what kind of harder (or simpler) question — `edge_case`,
     #: `failure`, `trade_off`, `scale`, `alternative`, `mechanism`,
-    #: `implementation`, `decision`, `measurement`.
+    #: `implementation`, `decision`, `measurement`, or one of `difficulty.PEOPLE`.
     angle: str | None = None
     #: How the line may sound about the answer (`guard.screen`).
     tone: Tone = "neutral"

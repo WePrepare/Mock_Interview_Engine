@@ -128,6 +128,9 @@ class LadderConfig:
     #: The question is about the student's own resume: follow-ups are about
     #: what they built, why, and what it cost (`difficulty.RESUME`).
     resume: bool = False
+    #: An HR or behavioural round: follow-ups are about what they did
+    #: (`difficulty.PEOPLE`), never the theory behind it.
+    people: bool = False
 
 
 @dataclass(frozen=True)
@@ -497,7 +500,11 @@ def decide(
                 reason="held, and nothing deeper worth asking on this question",
             )
     angle = difficulty.angle_for(
-        ctx.topic_level, ladder.angles, resume=config.resume, answer=ctx.answer
+        ctx.topic_level,
+        ladder.angles,
+        resume=config.resume,
+        people=config.people,
+        answer=ctx.answer,
     )
     harder = " (harder: the topic is going well)" if ctx.topic_level >= 1 else ""
     return Outcome(

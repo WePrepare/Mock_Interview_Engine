@@ -458,6 +458,10 @@ GENERIC_RUNGS: dict[int, str] = {
 #: when the model is not there to phrase it from the student's own words
 #: (`difficulty.angle_for`). Each is answerable about anything technical.
 ANGLE_RUNGS: dict[str, str] = {
+    "their_part": "What exactly did you say or do yourself?",
+    "their_reason": "Why did you do it that way?",
+    "result": "What came of it, and how could you tell?",
+    "again": "What would you do differently next time?",
     "mechanism": "What is actually happening underneath that makes it work?",
     "edge_case": "What happens at the edges — an empty input, or an extreme one?",
     "failure": "What breaks first if that goes wrong, and what happens then?",

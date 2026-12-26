@@ -389,6 +389,11 @@ def ladder_config(state: SessionState) -> LadderConfig:
         # simpler question is a rescue it does not offer.
         simplify=state.mode != "final_boss",
         resume=item.get("source") == "m01_probe",
+        # Someone playing a part speaks as that person (`Item.playing`).
+        people=segment is not None
+        and segment.kind == "behavioural"
+        and not item.get("playing")
+        and item.get("source") != "m01_probe",
     )
 
 
