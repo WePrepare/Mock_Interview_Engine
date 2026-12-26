@@ -546,6 +546,11 @@ export function MockHome() {
                 </ul>
               )}
             </div>
+            {jd && (
+              <Link to={`/mock/for/${jd}`} className="self-start text-sm font-medium text-brand underline-offset-4 hover:underline">
+                Every round for this job, and how often you've done each
+              </Link>
+            )}
             {general && groups.length > 0 && (
               <div className="mt-1 flex flex-col gap-3">
                 <button

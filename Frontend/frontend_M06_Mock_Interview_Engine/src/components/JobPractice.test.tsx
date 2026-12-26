@@ -18,6 +18,7 @@ const ROUNDS = {
   company: "Learnly",
   role: "Inside Sales Associate",
   practised: 3,
+  measured_by: ["communication"],
   rounds: [
     { id: "full", title: "Full interview", about: "A panel.", minutes: 30, practised: 1, last_at: null, last_session_id: null },
     { id: "hr", title: "HR round", about: "Why this job.", minutes: 10, practised: 2, last_at: new Date().toISOString(), last_session_id: "s9" },
@@ -123,8 +124,10 @@ it("counts what the other modules hold, from the host", async () => {
   serve();
   show([
     { key: "aptitude", label: "Aptitude", about: "Timed sets.", done: 4, to: "/aptitude" },
-    { key: "comms", label: "Communication", about: "Drills.", done: null, to: "/communication" },
+    { key: "comms", label: "Communication", about: "Drills.", done: null, to: "/communication", when: "communication" },
+    { key: "code", label: "Live coding", about: "Problems.", done: 2, to: "/code", when: "coding" },
   ]);
   expect(await screen.findByText("Practised 4 times")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Communication" }).getAttribute("href")).toBe("/communication");
+  expect(screen.queryByText("Live coding"), "this job tests no coding").toBeNull();
 });

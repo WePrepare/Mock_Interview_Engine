@@ -109,7 +109,10 @@ class Posting(FixtureCoveragePlanner):
                 "company_name": "Learnly",
                 "role_title": "Inside Sales Associate",
                 "raw_text": POSTING,
-                "requirements": [],
+                "requirements": [
+                    {"id": "r1", "text": "Good spoken English", "measured_by": ["communication"]},
+                    {"id": "r2", "text": "CRM", "measured_by": []},
+                ],
             }
         )
 
@@ -417,6 +420,7 @@ def test_the_page_lists_every_round_and_counts_what_was_done(client, posting, as
     before = client.get(f"/v1/interviews/rounds?jd_id={JD}", headers=as_student).json()
     assert [r["id"] for r in before["rounds"]] == [rounds.FULL, *rounds.ROUNDS]
     assert (before["company"], before["practised"]) == ("Learnly", 0)
+    assert before["measured_by"] == ["communication"]
     made = create(client, as_student, jd_id=str(JD), round="hr")
     assert made.status_code == 201, made.text
     sid = made.json()["id"]

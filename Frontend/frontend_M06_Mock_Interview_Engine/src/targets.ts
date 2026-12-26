@@ -30,6 +30,8 @@ export interface OtherPractice {
   about: string;
   /** Times done; null when the host could not count it. */
   done: number | null;
+  /** Shown only for a job with a requirement tested this way; absent for any job. */
+  when?: string;
   to: string;
 }
 

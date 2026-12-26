@@ -300,6 +300,8 @@ export interface JobRounds {
   company: string | null;
   role: string | null;
   practised: number;
+  /** How this posting's requirements could be tested: `coding`, `aptitude`, `design`, …. */
+  measured_by: string[];
   rounds: JobRound[];
 }
 

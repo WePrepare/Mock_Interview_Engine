@@ -1214,6 +1214,9 @@ class RoundsOut(BaseModel):
     role: str | None = None
     #: Every round done for this job, whatever its kind.
     practised: int = 0
+    #: How the posting's requirements could be tested, in M02's words (`coding`, `aptitude`, …),
+    #: so the page offers another module's practice only to a job that needs it.
+    measured_by: list[str] = Field(default_factory=list)
     rounds: list[RoundOut]
 
 
@@ -1234,9 +1237,12 @@ def job_rounds(
         candidate_id = uuid.UUID(principal.candidate_id)
     require_candidate(principal, candidate_id)
     company = role = None
+    measured: dict[str, None] = {}
     try:
         jd = upstreams.m02.job_description(jd_id, candidate_id)
         company, role = jd.get("company_name"), jd.get("role_title")
+        for need in jd.get("requirements") or []:
+            measured.update(dict.fromkeys(str(m) for m in need.get("measured_by") or []))
     except UpstreamUnavailable as exc:
         log.info("M06: no posting %s for its rounds: %s", jd_id, exc)
     rows = store.sessions_for(db, candidate_id, limit=1000, jd_id=jd_id)
@@ -1267,6 +1273,7 @@ def job_rounds(
         company=company,
         role=role,
         practised=sum(len(v) for v in done.values()),
+        measured_by=list(measured),
         rounds=offered,
     )
 

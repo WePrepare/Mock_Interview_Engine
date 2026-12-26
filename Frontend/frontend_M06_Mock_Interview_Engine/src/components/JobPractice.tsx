@@ -140,6 +140,7 @@ export function JobPractice({ jdId }: { jdId: string }) {
   }
 
   const { data } = rounds;
+  const alsoFor = others.filter((item) => !item.when || (data.measured_by ?? []).includes(item.when));
   return (
     <div className="flex flex-col gap-10">
       <PageIntro
@@ -199,7 +200,7 @@ export function JobPractice({ jdId }: { jdId: string }) {
         </ul>
       </section>
 
-      {others.length > 0 && (
+      {alsoFor.length > 0 && (
         <section aria-label="Other practice">
           <div className="border-b border-line pb-4">
             <h2 className="text-lg font-semibold text-ink">Also worth practising</h2>
@@ -208,7 +209,7 @@ export function JobPractice({ jdId }: { jdId: string }) {
             </p>
           </div>
           <ul>
-            {others.map((item) => (
+            {alsoFor.map((item) => (
               <OtherRow key={item.key} item={item} />
             ))}
           </ul>
