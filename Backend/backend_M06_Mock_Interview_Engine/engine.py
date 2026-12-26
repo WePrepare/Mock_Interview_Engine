@@ -389,6 +389,11 @@ def ladder_config(state: SessionState) -> LadderConfig:
         # simpler question is a rescue it does not offer.
         simplify=state.mode != "final_boss",
         resume=item.get("source") == "m01_probe",
+        # Someone playing a part speaks as that person (`Item.playing`).
+        people=segment is not None
+        and segment.kind == "behavioural"
+        and not item.get("playing")
+        and item.get("source") != "m01_probe",
     )
 
 
@@ -397,8 +402,8 @@ def retry_allowed(state: SessionState) -> bool:
     for a retry itself — the second attempt is the last one."""
     if state.kind == SessionKind.drill.value or not mode_config(state.mode).retry_allowed:
         return False
-    if state.ladder_is_retry:
-        return False
+    if state.ladder_is_retry or (state.current_item or {}).get("playing"):
+        return False  # nobody offers "another go" in the middle of a role play
     asked = state.open_question_turn()
     return asked is not None and str(asked.turn_id) not in state.retried
 

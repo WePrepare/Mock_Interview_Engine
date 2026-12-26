@@ -515,3 +515,104 @@ def test_the_goal_line_says_how_many_it_left_unnamed():
     assert "about 4 of the 4 topics" in four and "(Sql, Hashing, Trees and 1 more)" in four
     three = report.goal_line({"goals": [goal]}, asked[:3], date(2026, 12, 26))
     assert "(Sql, Hashing, Trees)" in three
+
+
+def test_a_people_round_asks_about_what_they_did_never_the_theory():
+    from backend_M06_Mock_Interview_Engine import difficulty
+    from backend_M06_Mock_Interview_Engine.agents.interviewer import ANGLE_TEXT, MOVE_RULES
+    from backend_M06_Mock_Interview_Engine.phrasebook import ANGLE_RUNGS
+
+    used: list[str] = []
+    for level in (0, 1, -1, 2):
+        used.append(difficulty.angle_for(level, used, people=True))
+    assert tuple(used) == difficulty.PEOPLE
+    assert difficulty.angle_for(0, []) == "mechanism"  # a technical round still goes underneath
+    assert set(difficulty.PEOPLE) <= set(ANGLE_TEXT) & set(ANGLE_RUNGS)
+    assert "Never ask for a theory" in MOVE_RULES["rung_people"].replace("\n", " ")
+
+
+@pytest.mark.parametrize(
+    ("kind", "extra", "people"),
+    [
+        ("behavioural", {}, True),
+        ("technical", {}, False),
+        ("behavioural", {"playing": "a father"}, False),
+        ("behavioural", {"source": "m01_probe"}, False),
+    ],
+)
+def test_which_rounds_are_about_people(kind, extra, people):
+    from types import SimpleNamespace
+
+    from backend_M06_Mock_Interview_Engine import engine
+
+    state = SimpleNamespace(
+        mode="practice",
+        kind="mock",
+        track=None,
+        extra_depth_segment=None,
+        current_segment=0,
+        current_item={"source": "written", **extra},
+        ladder_is_retry=False,
+        transcript=[],
+        plan=SimpleNamespace(segments=[SimpleNamespace(index=0, kind=kind)]),
+    )
+    who = SimpleNamespace(max_generic_rungs=1, max_depth=3, hints_available=True)
+    keep = engine.speaker
+    engine.speaker = lambda _state: who
+    try:
+        assert engine.ladder_config(state).people is people
+    finally:
+        engine.speaker = keep
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Do you have any family commitments that could affect the training?",
+        "Tell me about your family background.",
+    ],
+)
+def test_nobody_is_asked_about_their_family(line):
+    from backend_M06_Mock_Interview_Engine.agents.guard import screen
+
+    assert not screen(line, "neutral").ok
+
+
+@pytest.mark.parametrize(
+    "kind", ["clarify", "challenge", "answer_briefly", "ask_evidence", "simplify"]
+)
+def test_someone_playing_a_part_replies_as_that_person(kind):
+    from backend_M06_Mock_Interview_Engine.contracts import Move, ProbeLadderState
+    from backend_M06_Mock_Interview_Engine.ladder import Outcome, in_part
+
+    judged = Outcome(move=Move(kind=kind), success=False, quality=0.4, break_depth=1)
+    fresh = ProbeLadderState(concept_id="")
+    said = in_part(judged, fresh, turns=2)
+    assert (said.move.kind, said.move.angle, said.move.depth) == ("rung", "in_part", 1)
+    assert said.break_depth is None and said.quality == 0.4  # still in the notes
+    done = ProbeLadderState(concept_id="", depth=2, moves=["rung", "rung"])
+    assert in_part(judged, done, turns=2).move.kind == "move_on"
+
+
+@pytest.mark.parametrize(
+    "kind", ["end_session", "redirect_conduct", "give_time", "acknowledge", "move_on"]
+)
+def test_some_things_are_said_out_of_the_part(kind):
+    from backend_M06_Mock_Interview_Engine.contracts import Move, ProbeLadderState
+    from backend_M06_Mock_Interview_Engine.ladder import Outcome, in_part
+
+    outcome = Outcome(move=Move(kind=kind), success=None)
+    assert in_part(outcome, ProbeLadderState(concept_id=""), turns=2) is outcome
+
+
+def test_the_judge_knows_a_question_to_the_customer_is_part_of_the_job():
+    from dataclasses import replace
+
+    from backend_M06_Mock_Interview_Engine.agents.strategist import user_message
+    from backend_M06_Mock_Interview_Engine.items import Item
+
+    asked, said = "Why should I enrol?", "What do you study?"
+    plain = Item(stem=asked, source="written")
+    scene = user_message(replace(plain, playing="a doubtful student"), 0, asked, said)
+    assert "speaks as a doubtful student" in scene and "IS an answer" in scene
+    assert "SCENE" not in user_message(plain, 0, asked, said)

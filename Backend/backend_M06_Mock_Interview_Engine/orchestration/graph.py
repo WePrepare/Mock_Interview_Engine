@@ -61,12 +61,12 @@ from ..agents.strategist import ProbeStrategist
 from ..clarify import clarified, on_topic, question_unheard, unsure_term
 from ..contracts import Move, ProbeLadderState, StrategistVerdict
 from ..items import Item
-from ..ladder import LadderConfig, Outcome, decide
+from ..ladder import LadderConfig, Outcome, decide, in_part
 from ..llm import LLMResult
 from ..personas import Persona
 from ..phrasebook import HEARD_WORDS, REACTIONS, goodbye
 from ..projection import project_for_interviewer
-from ..rounds import ROUNDS
+from ..rounds import IN_GROUP, ROUNDS
 from ..state import SessionState
 
 
@@ -418,7 +418,7 @@ def _in_part(who: Persona, item: Item) -> str:
     """How they speak, and who they are playing when this question is a role play."""
     if not item.playing:
         return who.style
-    return f"{who.style} In this role play you are {item.playing}. Speak only as that person."
+    return f"{who.style} Right now you are {item.playing}. Speak only as that person."
 
 
 def _on_own_subject(state: SessionState, lead: Persona) -> bool:
@@ -893,6 +893,13 @@ def build(deps: Deps):
             # steelman, and a replayed step must decide it the same way.
             rng=random.Random(f"{inp.state.session_id}:{len(inp.state.transcript)}").random,
         )
+        if item.playing:
+            outcome = in_part(
+                outcome,
+                ladder,
+                turns=deps.ladder_for(inp.state).max_depth,
+                angle="in_group" if item.playing == IN_GROUP else "in_part",
+            )
         out: dict[str, Any] = {"outcome": outcome}
         if outcome.move.kind == "end_session":
             out["finish"] = "conduct"
@@ -949,7 +956,9 @@ def build(deps: Deps):
         # impatience with a student who asked for help. In a panel it comes
         # from whoever on it ran out of patience first.
         nudger = (
-            _nudger(inp.state, seated, persona, inp.answer) if move.kind in NUDGEABLE else None
+            _nudger(inp.state, seated, persona, inp.answer)
+            if move.kind in NUDGEABLE and not item.playing
+            else None
         )
         before: list[tuple[str, str]] = []
         prefix = ""
@@ -962,7 +971,7 @@ def build(deps: Deps):
             _emit(f"{nudger.said().keep_moving} ")
         # FR-6.3: an expert on the panel may come in with this follow-up.
         asker = persona
-        if move.kind == "rung" and nudger is None and move.depth is not None:
+        if move.kind == "rung" and nudger is None and move.depth is not None and not item.playing:
             asker = _interjection(inp.state, seated, persona, item, move.depth) or persona
         if asker.id != persona.id:
             prefix = f"{asker.said().interject} "

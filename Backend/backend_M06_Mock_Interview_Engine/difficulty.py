@@ -77,6 +77,11 @@ RESUME = (
     "alternative",
 )
 
+#: In an HR or behavioural round: what they did, never the theory of it. "Why does a call two
+#: days later raise conversion?" and "what psychological principle…?" were asked of a student who
+#: had just told a good story, and the story was then marked vague (26 Dec live run).
+PEOPLE = ("their_part", "their_reason", "result", "again")
+
 _WORD = re.compile(r"[a-z0-9]+")
 #: Two misconception labels name the same misunderstanding at this overlap.
 SAME_MISCONCEPTION_AT = 0.5
@@ -224,10 +229,14 @@ def covered_by(angle: str, answer: str) -> bool:
     return bool(pattern and answer and pattern.search(answer))
 
 
-def angle_for(level: int, used: list[str], *, resume: bool = False, answer: str = "") -> str:
+def angle_for(
+    level: int, used: list[str], *, resume: bool = False, people: bool = False, answer: str = ""
+) -> str:
     """The next kind of follow-up in this question: never one it already used, and not one the
     answer just covered."""
-    order = RESUME if resume else (HARDER if level >= 1 else EASIER if level <= -1 else AS_ASKED)
+    order = HARDER if level >= 1 else EASIER if level <= -1 else AS_ASKED
+    if resume or people:
+        order = RESUME if resume else PEOPLE
     fresh = [a for a in order if a not in used]
     new = [a for a in fresh if not covered_by(a, answer)]
     return (new or fresh or list(order))[0]

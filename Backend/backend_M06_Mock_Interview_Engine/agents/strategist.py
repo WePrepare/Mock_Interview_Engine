@@ -227,6 +227,15 @@ def user_message(
     else:
         points = "\n".join(f"- {e}" for e in item.expected_at(depth)) or "- (none given)"
     blocks = [f"QUESTION:\n{item.stem}"]
+    if item.playing:
+        blocks.append(
+            f"THIS IS A SCENE, NOT AN EXAM QUESTION: the interviewer speaks as {item.playing}, and the "
+            "candidate talks with them. Asking that person something, making an offer, agreeing a next "
+            "step or taking a side IS an answer: it is not a question to the interviewer, not a "
+            "non-answer and not a request to rephrase. What the candidate offers to do is not a claim "
+            "to check. It is `correct` when it treats this person well and moves things on, "
+            "`correct_incomplete` when it leaves out something they needed to hear."
+        )
     if claim:
         blocks.append(f"THE RESUME LINE THIS QUESTION IS ABOUT (the candidate's own claim):\n{claim}")
     if thread:
