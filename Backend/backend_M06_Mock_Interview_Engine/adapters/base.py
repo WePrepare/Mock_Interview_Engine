@@ -133,6 +133,10 @@ class Questions(Protocol):
         group, kind, approved, drafts, ...}]}`: what each round type is called
         and who runs it."""
 
+    def topics(self, question_ids: list[UUID]) -> dict[str, Any]:
+        """`POST /v1/bank/topics` — `{questions: {id: concept_id}, topics: {concept_id:
+        {name, questions}}}`: what these questions are about, and how many each topic holds."""
+
     def seed(
         self,
         session_id: UUID,

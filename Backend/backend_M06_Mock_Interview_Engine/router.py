@@ -16,6 +16,7 @@ import logging
 import os
 import time
 import uuid
+from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timedelta
 from hmac import compare_digest
@@ -110,6 +111,8 @@ router = APIRouter(
 #: Platform_Core's `require_role` (v0.12.0) since 2026-10-02; this file had
 #: written the same "Staff only." check by hand twice.
 admin_only = require_role(Role.admin)
+#: Counts that name nobody, for the people who write questions as well.
+staff_only = require_role(Role.admin, Role.placement_officer, Role.reviewer)
 
 #: FR-6.12.
 PAUSE_LIMIT_S = 5 * 60
@@ -590,6 +593,70 @@ def cohort_stats(db: Session = Depends(get_session)) -> CohortOut:
         select(InterviewSession.candidate_id).where(InterviewSession.started_at >= since)  # type: ignore[operator]
     ).all()
     return CohortOut(interviews_this_week=len(rows), students_this_week=len(set(rows)), since=since)
+
+
+#: Somebody who has been asked this share of a topic is about to run out of it.
+NEARLY_ALL = 0.8
+
+
+class TopicUsedUp(BaseModel):
+    concept_id: str
+    name: str
+    #: Questions the bank holds on it.
+    questions: int
+    #: Students who have been asked every one of them.
+    finished: int
+    #: Students who have been asked nearly all of them.
+    nearly: int
+    #: The most any one student has been asked.
+    most: int
+
+
+class QuestionsUsedOut(BaseModel):
+    topics: list[TopicUsedUp]
+
+
+@router.get(
+    "/interviews/questions-used",
+    response_model=QuestionsUsedOut,
+    tags=["meta"],
+    dependencies=[Depends(staff_only)],
+)
+def questions_used(
+    db: Session = Depends(get_session), upstreams: Upstreams = Depends(get_upstreams)
+) -> QuestionsUsedOut:
+    """Topics a student has come to the end of, or nearly: where more questions are needed next
+    (the owner, 26 December). Counts only, never who. Writing more takes a topic off the list."""
+    asked = store.questions_by_student(db)
+    if not asked:
+        return QuestionsUsedOut(topics=[])
+    try:
+        bank = upstreams.m05.topics(sorted(set().union(*asked)))
+    except UpstreamUnavailable as exc:
+        raise HTTPException(503, "The question bank isn't answering just now.") from exc
+    on, held = bank.get("questions") or {}, bank.get("topics") or {}
+    seen: dict[str, list[int]] = {}
+    for questions in asked:
+        for concept_id, n in Counter(on[str(q)] for q in questions if str(q) in on).items():
+            seen.setdefault(concept_id, []).append(n)
+    topics = []
+    for concept_id, counts in seen.items():
+        total = int(held[concept_id]["questions"])
+        finished = sum(1 for n in counts if n >= total)
+        nearly = sum(1 for n in counts if NEARLY_ALL * total <= n < total)
+        if finished or nearly:
+            topics.append(
+                TopicUsedUp(
+                    concept_id=concept_id,
+                    name=str(held[concept_id]["name"]),
+                    questions=total,
+                    finished=finished,
+                    nearly=nearly,
+                    most=max(counts),
+                )
+            )
+    topics.sort(key=lambda t: (-t.finished, -t.nearly, t.questions, t.name.lower()))
+    return QuestionsUsedOut(topics=topics)
 
 
 @router.get(
