@@ -364,6 +364,9 @@ def goal_line(context: dict | None, asked: list[tuple[str, str]], today: date) -
         listed = ", ".join(
             names.get(cid) or cid.split(":")[-1].replace("_", " ") for cid in hit[:3]
         )
+        # "4 of the 23 topics" with three named read as a miscount (26 Dec).
+        if len(hit) > 3:
+            listed += f" and {len(hit) - 3} more"
         line = (
             f"Toward {title}: this interview asked about {len(hit)} of the {len(open_ids)} "
             f"topics your goal still needs ({listed})."
