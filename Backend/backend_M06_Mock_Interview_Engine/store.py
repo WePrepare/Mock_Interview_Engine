@@ -205,6 +205,20 @@ def seen_item_ids(
     return {row for row in rows if row is not None}
 
 
+def questions_by_student(db: Session) -> list[set[uuid.UUID]]:
+    """The questions each student was ever asked: a set a student, and nothing about whose."""
+    rows = db.exec(
+        select(TurnRecord.candidate_id, TurnRecord.question_id)
+        .where(TurnRecord.role == "interviewer")
+        .where(TurnRecord.question_id.is_not(None))  # type: ignore[union-attr]
+        .distinct()
+    ).all()
+    asked: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for candidate_id, question_id in rows:
+        asked.setdefault(candidate_id, set()).add(question_id)
+    return list(asked.values())
+
+
 #: How long a question the student skipped stays out of their interviews.
 SKIPPED_KEPT_OUT_DAYS = 180
 

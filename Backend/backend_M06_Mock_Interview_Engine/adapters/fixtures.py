@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections import Counter
 from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
@@ -74,6 +75,24 @@ class LocalQuestions:
 
     def question(self, question_id: UUID) -> dict[str, Any]:
         return self.by_id[UUID(str(question_id))]
+
+    def topics(self, question_ids: list[UUID]) -> dict[str, Any]:
+        """The playlist's own count, in M05's `/v1/bank/topics` shape."""
+        on = {
+            str(item["id"]): concept["concept_id"]
+            for item in self.items
+            for concept in item.get("concepts", [])
+            if concept.get("role") == "primary"
+        }
+        questions = {str(q): on[str(q)] for q in question_ids if on.get(str(q))}
+        held = Counter(on.values())
+        return {
+            "questions": questions,
+            "topics": {
+                c: {"name": c.split(":")[-1].replace("_", " "), "questions": held[c]}
+                for c in set(questions.values())
+            },
+        }
 
     def tracks(self) -> dict[str, Any]:
         """M05's `/v1/bank/tracks` shape, for the round types this set holds.

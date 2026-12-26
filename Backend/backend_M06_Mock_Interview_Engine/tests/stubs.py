@@ -237,7 +237,7 @@ class DownQuestions:
 
         raise UpstreamUnavailable("M05", "connection refused")
 
-    select = question = tracks = seed = observe = close = flag = _fail
+    select = question = tracks = topics = seed = observe = close = flag = _fail
 
 
 class NoClaims:

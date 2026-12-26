@@ -254,6 +254,10 @@ class LiveQuestions:
     def tracks(self) -> dict[str, Any]:
         return self.http.get("/v1/bank/tracks").body or {}
 
+    def topics(self, question_ids: list[UUID]) -> dict[str, Any]:
+        body = {"question_ids": [str(q) for q in question_ids]}
+        return self.http.post("/v1/bank/topics", body, service=True).body or {}
+
     def seed(
         self,
         session_id: UUID,
