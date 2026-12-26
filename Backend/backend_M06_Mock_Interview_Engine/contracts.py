@@ -39,6 +39,9 @@ QuestionSource = Literal[
     # A problem from M08's bank, asked on its canvas (modality `design`).
     "m08_problem",
     "m09_reviewed",
+    # Written when it was asked for, from a posting or on a topic whose bank
+    # questions this student has all had (`rounds.py`, 2026-12-26). Never scored.
+    "written",
     "local_fallback",
     "template",
     # FR-6.21: the closing asks the student to ask.
@@ -132,7 +135,10 @@ class PlannedSegment(BaseModel):
     #: `revisit` (2026-10-22): questions from the student's library, asked again.
     #: `m22_goal` (2026-11-12): a part of a goal interview, planned from
     #: M22's blueprint; its questions still come from M05's bank.
-    source: Literal["m05_bank", "m01_claims", "template", "revisit", "m22_goal"] = "m05_bank"
+    #: `written` (2026-12-26): a round written from the posting (`rounds.py`).
+    source: Literal["m05_bank", "m01_claims", "template", "revisit", "m22_goal", "written"] = (
+        "m05_bank"
+    )
     rationale: str = ""
     #: The closing segment. Never dropped, by a re-plan or by the clock.
     is_reserved: bool = False

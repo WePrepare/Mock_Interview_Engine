@@ -39,6 +39,7 @@ from typing import Any
 from . import panel
 from .contracts import InterviewPlan, Modality, Mode, PlannedSegment, SegmentKind
 from .modes import ModeConfig, mode_config
+from .rounds import Round
 
 #: What M06 can actually run today. `coding` needs M07 AND coding questions: M05's
 #: bank has none, and M06 asks it for verbal items only, so a coding round would
@@ -385,6 +386,60 @@ def assemble(inputs: PlanInputs) -> InterviewPlan:
         track=inputs.track,
         resume_included=inputs.resume_included,
         resume_id=inputs.resume_id,
+    )
+
+
+def for_round(
+    inputs: PlanInputs, chosen: Round, title: str, questions: int
+) -> InterviewPlan:
+    """A round written from the posting (2026-12-26): its questions, then the
+    closing. No warm-up: an HR round opens on "introduce yourself", and a role
+    play or a discussion opens on its own scene."""
+    _warmup, closing = reserved_minutes(inputs.requested_minutes)
+    mode = mode_config(inputs.mode)
+    segments = [
+        PlannedSegment(
+            index=0,
+            kind=chosen.kind,
+            title=title,
+            persona_id=mode.persona_for(chosen.kind),
+            minutes=round(inputs.requested_minutes - closing, 1),
+            question_budget=questions,
+            source="written",
+            rationale=chosen.about,
+        ),
+        PlannedSegment(
+            index=1,
+            kind="closing",
+            title="Your questions",
+            persona_id=mode.persona_for("closing"),
+            minutes=closing,
+            question_budget=0,
+            rationale="Time for you to ask, and for the report to be put together.",
+            is_reserved=True,
+        ),
+    ]
+    rotation = {"seed": str(inputs.session_id), "recent": inputs.recent_personas}
+    lead, *_ = seats = panel.assign(
+        segments[:1], mode.temperament, inputs.requested_minutes, **rotation
+    )
+    for segment in segments:
+        segment.persona_id = lead
+    if chosen.others:
+        seats = [lead, *panel.company(lead, chosen.others, mode.temperament, **rotation)]
+    elif not chosen.scene:
+        sitting = panel.sit_in(
+            segments, seats, mode.temperament, inputs.requested_minutes, **rotation
+        )
+        seats = [lead, *([sitting] if sitting else [])]
+    return InterviewPlan(
+        id=uuid.uuid4(),
+        session_id=inputs.session_id,
+        mode=inputs.mode,
+        total_minutes=inputs.requested_minutes,
+        segments=segments,
+        jd_id=inputs.jd_id,
+        panel=seats,
     )
 
 

@@ -165,6 +165,8 @@ class Lines:
     #: answered. Said before the next question's own lead; it names nothing
     #: about the student, only what happens to the question.
     skip_leave: str
+    #: 2026-12-26: someone else in a group discussion, before the topic is given.
+    in_discussion: str = "Hello. I'm in this discussion with you."
 
 
 LINES: dict[Register, Lines] = {

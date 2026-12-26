@@ -38,8 +38,9 @@ class LiveCoveragePlanner:
             timeout_s=self.PLAN_TIMEOUT_S,
         ).body
 
-    def job_description(self, jd_id: UUID) -> dict[str, Any]:
-        return self.http.get(f"/v1/jds/{jd_id}").body
+    def job_description(self, jd_id: UUID, candidate_id: UUID | None = None) -> dict[str, Any]:
+        headers = identity_headers(candidate_id) if candidate_id else None
+        return self.http.get(f"/v1/jds/{jd_id}", headers=headers).body
 
     def from_drive(self, company_id: UUID, drive_id: str, candidate_id: UUID) -> dict[str, Any]:
         # A plan's budget, not a turn's: M02 asks M15 for the drive and M04 for

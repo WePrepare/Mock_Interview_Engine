@@ -89,6 +89,7 @@ _KIND = {
     "m05_draft": "a practice question from the question bank",
     "local_fallback": "a question from the backup set",
     "template": "an opening question",
+    "written": "a practice question written for one round of one job",
     "m01_probe": "a question about a line of the student's own resume",
 }
 

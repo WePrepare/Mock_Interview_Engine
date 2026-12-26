@@ -67,6 +67,10 @@ JOB_NOTES_FALLBACK = "notes_writeup_fallback"
 #: off every request path, on the notes' tiers for the notes' reasons.
 JOB_QBANK = "qbank_answers"
 JOB_QBANK_FALLBACK = "qbank_answers_fallback"
+#: 2026-12-26: a practice round written from a posting (`rounds.write`), behind the
+#: plan screen's wait, and one new question in place of a repeat, inside a turn.
+JOB_ROUND = "posting_round"
+JOB_FRESH = "fresh_question"
 
 #: Model calls run here, so a call can be given up on (`_fetch_within`).
 #: A thread here only waits for the model, so the number is how many students can be waiting at
@@ -149,6 +153,24 @@ JOBS: dict[str, JobSpec] = {
         # delays a turn if it outlasts it — and past this it fails open.
         timeout_s=float(os.getenv("M06_GUARD_TIMEOUT", "1.5")),
         temperature=0.0,
+    ),
+    JOB_ROUND: JobSpec(
+        tier="generation",
+        env="M06_MODEL_ROUND",
+        reasoning_effort="medium",
+        max_tokens=4500,
+        timeout_s=float(os.getenv("M06_ROUND_TIMEOUT", "30")),
+        temperature=0.8,
+        on_limit="classification",
+    ),
+    JOB_FRESH: JobSpec(
+        tier="generation",
+        env="M06_MODEL_FRESH",
+        reasoning_effort="low",
+        max_tokens=1200,
+        timeout_s=float(os.getenv("M06_FRESH_TIMEOUT", "6")),
+        temperature=0.6,
+        on_limit="classification",
     ),
     # Off the hot path: the notes are read after the session, so a long
     # budget costs nobody a wait at a turn.

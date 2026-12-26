@@ -410,7 +410,10 @@ class ProbeStrategist:
 
 
 #: What makes the words after it a condition: "if B must be next to C, …".
-_CONDITION = re.compile(r"\b(?:if|suppose|supposing|assuming|unless|let'?s\s+say)(?:\s+that)?\s*$", re.I)
+_IF = r"\b(?:if|suppose|supposing|assuming|unless|let'?s\s+say)"
+_CONDITION = re.compile(_IF + r"(?:\s+that)?\s*$", re.I)
+#: The "if" quoted along with its condition, and what shows the quote stops where the condition does.
+_OPENS_IF, _IF_ENDS = re.compile(_IF + r"\b", re.I), re.compile(r"\s*(?:[,;:]|then\b)", re.I)
 
 
 def is_condition(quote: str | None, answer: str) -> bool:
@@ -421,6 +424,8 @@ def is_condition(quote: str | None, answer: str) -> bool:
     if not words or words not in said:
         return False
     starts = [m.start() for m in re.finditer(re.escape(words), said)]
+    if _OPENS_IF.match(words) and not re.search(r"[,;:]|\bthen\b", words):
+        return all(_IF_ENDS.match(said, at + len(words)) for at in starts)
     return all(_CONDITION.search(said[:at]) for at in starts)
 
 

@@ -162,16 +162,14 @@ def answers_by_session(db: Session, ids: list[uuid.UUID]) -> dict[uuid.UUID, int
 
 
 def sessions_for(
-    db: Session, candidate_id: uuid.UUID, *, limit: int = 50
+    db: Session, candidate_id: uuid.UUID, *, limit: int = 50, jd_id: uuid.UUID | None = None
 ) -> list[InterviewSession]:
-    return list(
-        db.exec(
-            select(InterviewSession)
-            .where(InterviewSession.candidate_id == candidate_id)
-            .order_by(InterviewSession.created_at.desc())
-            .limit(limit)
-        ).all()
-    )
+    """This student's sessions, newest first; with `jd_id`, those for one posting."""
+    query = select(InterviewSession).where(InterviewSession.candidate_id == candidate_id)
+    if jd_id is not None:
+        query = query.where(InterviewSession.jd_id == jd_id)
+    newest = query.order_by(InterviewSession.created_at.desc())  # type: ignore[attr-defined]
+    return list(db.exec(newest.limit(limit)).all())
 
 
 def occupying_session(db: Session, candidate_id: uuid.UUID) -> InterviewSession | None:
@@ -450,6 +448,7 @@ def create_session(
     resume_id: uuid.UUID | None = None,
     revisit: list[dict] | None = None,
     goal_config_id: str | None = None,
+    round_id: str | None = None,
 ) -> tuple[InterviewSession, SessionState]:
     """A new session in `planned`. Refused while one is live or paused (EC-6.13).
 
@@ -489,6 +488,9 @@ def create_session(
         # say which M22 configuration it was sat under without folding every
         # session's events — M22 adopts attempts it was never told about.
         source_module, source_ref = "M22", str(goal_config_id)
+    if round_id and source_module is None:
+        # The same way: the student's list says which round of which posting it was.
+        source_module, source_ref = "M02", round_id
     row = InterviewSession(
         candidate_id=candidate_id,
         kind=kind,
@@ -515,6 +517,7 @@ def create_session(
             "jd_id": str(jd_id) if jd_id else None,
             "source_module": source_module,
             "source_ref": source_ref,
+            "round": round_id,
             "drill": drill,
             "focus_concepts": list(focus_concepts or []),
             "focus_label": focus_label,

@@ -26,7 +26,7 @@ from ai_core.db import get_session
 from ai_core.dependencies import DependencyStatus
 from ai_core.guard import require_role
 from ai_core.identity import Principal, Role
-from ai_core.timeutil import utcnow
+from ai_core.timeutil import as_utc, utcnow
 from ai_core.versions import VersionStamp
 from fastapi import (
     APIRouter,
@@ -53,6 +53,7 @@ from . import (
     planner,
     presence,
     qbank,
+    rounds,
     store,
 )
 from . import items as items_module
@@ -181,6 +182,8 @@ class SessionCreate(BaseModel):
     #: 2026-11-12: an M22 interview configuration (one version). The session
     #: is planned from its blueprint: the goal's areas, at its fixed shares.
     goal_config_id: uuid.UUID | None = None
+    #: 2026-12-26: one of the rounds of `GET /interviews/rounds`, made for the posting in `jd_id`.
+    round: str | None = Field(default=None, max_length=24)
     mode: Mode = "mock"
     minutes: int = Field(default=45, ge=MIN_MINUTES, le=MAX_MINUTES)
 
@@ -314,6 +317,8 @@ class SessionOut(BaseModel):
     #: A sentence about the panel when it is not what the mode's name
     #: suggests (Real drive, until M15 can match a company's style).
     mode_note: str | None
+    #: 2026-12-26: a round written from the posting (`rounds.ROUNDS`); None for any other.
+    round: str | None = None
     #: §6.4's live notes — what changed, neutrally. The reasons come with the
     #: report; mid-session "that round was hard" would be a live score.
     plan_notes: list[str]
@@ -439,6 +444,11 @@ class SessionSummary(BaseModel):
     #: Answers given, "I don't know" included. 0 is an interview only opened,
     #: which is not practice (21 Dec live run, #17, #134).
     answers: int = 0
+    #: 2026-12-26: the posting it was for, and which of its rounds (`rounds.ROUNDS`), so the
+    #: student's pages can count what has been practised.
+    jd_id: uuid.UUID | None = None
+    round: str | None = None
+    round_title: str | None = None
 
 
 def session_out(state: SessionState, now: datetime | None = None) -> SessionOut:
@@ -453,6 +463,7 @@ def session_out(state: SessionState, now: datetime | None = None) -> SessionOut:
         time_used_s=round(state.time_used_s(now), 1),
         time_remaining_s=round(state.time_remaining_s(now), 1),
         jd_id=state.jd_id,
+        round=state.round,
         plan=_plan_view(state),
         current_segment=state.current_segment,
         questions_asked=state.questions_asked,
@@ -984,6 +995,13 @@ def create_session(
     jd_id, unplanned = body.jd_id, None
     if jd_id is None and body.company_id is not None and body.drive_id:
         jd_id, unplanned = _jd_for_drive(upstreams, body.company_id, body.drive_id, candidate_id)
+    if body.round is not None and (body.round not in rounds.ROUNDS or jd_id is None):
+        raise HTTPException(
+            status_code=422,
+            detail="Pick one of the rounds on the job's practice page."
+            if jd_id
+            else "Pick the job this round is for first.",
+        )
     revisit: list[dict] = []
     for entry_id in body.revisit:
         entry = db.get(SavedQuestion, entry_id)
@@ -1008,10 +1026,12 @@ def create_session(
                 body.include_resume
                 or body.resume_id is not None
                 or body.track == planner.RESUME_TRACK
+                or (body.round is not None and rounds.ROUNDS[body.round].resume)
             ),
             resume_id=body.resume_id,
             revisit=revisit,
             goal_config_id=str(body.goal_config_id) if body.goal_config_id else None,
+            round_id=body.round,
         )
     except store.LiveSessionExists as exc:
         raise _live_conflict(exc) from exc
@@ -1176,6 +1196,88 @@ def erase_viva(session_id: uuid.UUID, db: Session = Depends(get_session)) -> Res
     return Response(status_code=204)
 
 
+class RoundOut(BaseModel):
+    id: str
+    title: str
+    about: str
+    minutes: int
+    #: Times this student has done it for this job: started, with something answered.
+    practised: int = 0
+    last_at: datetime | None = None
+    #: The latest one's notes.
+    last_session_id: uuid.UUID | None = None
+
+
+class RoundsOut(BaseModel):
+    jd_id: uuid.UUID
+    company: str | None = None
+    role: str | None = None
+    #: Every round done for this job, whatever its kind.
+    practised: int = 0
+    #: How the posting's requirements could be tested, in M02's words (`coding`, `aptitude`, …),
+    #: so the page offers another module's practice only to a job that needs it.
+    measured_by: list[str] = Field(default_factory=list)
+    rounds: list[RoundOut]
+
+
+@router.get("/interviews/rounds", response_model=RoundsOut)
+def job_rounds(
+    jd_id: uuid.UUID,
+    candidate_id: uuid.UUID | None = None,
+    principal: Principal | None = Depends(enforce_access),
+    db: Session = Depends(get_session),
+    upstreams: Upstreams = Depends(get_upstreams),
+) -> RoundsOut:
+    """Every kind of round this posting gives, and how often this student has done each.
+
+    No limit on any of them: a round is made when it is asked for (`rounds.py`)."""
+    if candidate_id is None:
+        if principal is None or principal.candidate_id is None:
+            raise HTTPException(status_code=403, detail="Not signed in.")
+        candidate_id = uuid.UUID(principal.candidate_id)
+    require_candidate(principal, candidate_id)
+    company = role = None
+    measured: dict[str, None] = {}
+    try:
+        jd = upstreams.m02.job_description(jd_id, candidate_id)
+        company, role = jd.get("company_name"), jd.get("role_title")
+        for need in jd.get("requirements") or []:
+            measured.update(dict.fromkeys(str(m) for m in need.get("measured_by") or []))
+    except UpstreamUnavailable as exc:
+        log.info("M06: no posting %s for its rounds: %s", jd_id, exc)
+    rows = store.sessions_for(db, candidate_id, limit=1000, jd_id=jd_id)
+    done: dict[str, list[SessionSummary]] = {}
+    for session in _summaries(db, rows):
+        if session.started_at and session.answers:
+            done.setdefault(session.round or rounds.FULL, []).append(session)
+    offered = [
+        RoundOut(
+            id=rounds.FULL,
+            title="Full interview",
+            about="A panel across everything the posting asks for, as long as you like.",
+            minutes=30,
+        ),
+        *(
+            RoundOut(id=r.id, title=r.title, about=r.about, minutes=r.minutes)
+            for r in rounds.ROUNDS.values()
+        ),
+    ]
+    for entry in offered:
+        mine = done.get(entry.id, [])
+        entry.practised = len(mine)
+        if mine:
+            latest = max(mine, key=lambda s: as_utc(s.started_at))
+            entry.last_at, entry.last_session_id = latest.started_at, latest.id
+    return RoundsOut(
+        jd_id=jd_id,
+        company=company,
+        role=role,
+        practised=sum(len(v) for v in done.values()),
+        measured_by=list(measured),
+        rounds=offered,
+    )
+
+
 @router.get("/interviews/{session_id}", response_model=SessionOut)
 def read_session(session_id: uuid.UUID, db: Session = Depends(get_session)) -> SessionOut:
     _row_or_404(db, session_id)
@@ -1257,6 +1359,11 @@ def build_plan(session_id: uuid.UUID, engine: Engine = Depends(get_engine)) -> S
     """
     try:
         return session_out(engine.plan(session_id))
+    except StudentKeyMissing as exc:
+        # A round is written on the student's key, so it needs one already here.
+        raise HTTPException(status_code=409, detail=KEY_NEEDED) from exc
+    except rounds.RoundUnwritten as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except SessionNotFound as exc:
         raise HTTPException(status_code=404, detail="No such session.") from exc
     except (InvalidTransition, store.ConcurrentWrite) as exc:
@@ -1467,6 +1574,8 @@ def start_session(session_id: uuid.UUID, engine: Engine = Depends(get_engine)) -
         # Before the first question, not after it: a planned session stays planned and
         # starts as soon as the key is saved. A live one (a reconnect) is never refused.
         raise HTTPException(status_code=409, detail=KEY_NEEDED) from exc
+    except rounds.RoundUnwritten as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except store.LiveSessionExists as exc:
         raise _live_conflict(exc) from exc
     except (InvalidTransition, store.ConcurrentWrite) as exc:
@@ -2066,6 +2175,14 @@ def _summaries(db: Session, rows) -> list[SessionSummary]:
             end_reason=r.end_reason,
             goal_config_id=r.source_ref if r.source_module == "M22" else None,
             answers=answers.get(r.id, 0),
+            jd_id=r.jd_id,
+            round=r.source_ref if r.source_module == rounds.SOURCE_MODULE else None,
+            round_title=(
+                chosen.title
+                if r.source_module == rounds.SOURCE_MODULE
+                and (chosen := rounds.ROUNDS.get(r.source_ref or ""))
+                else None
+            ),
         )
         for r in rows
     ]

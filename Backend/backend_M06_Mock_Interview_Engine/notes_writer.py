@@ -157,6 +157,7 @@ _KIND = {
     "local_fallback": "a question from the backup set",
     "m01_probe": "a question about a line on the student's own resume",
     "revisit": "a question the student chose to practise again",
+    "written": "a practice question written for this round, about what the student would do or say",
     "template": "an opening question",
 }
 

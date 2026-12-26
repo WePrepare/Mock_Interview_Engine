@@ -272,6 +272,9 @@ def test_a_condition_is_not_a_false_claim():
     ("answer", "quote", "condition"),
     [
         ("Suppose the list is sorted. Then binary search works.", "the list is sorted", True),
+        ("If B must be next to C, one order.", "If B must be next to C", True),
+        ("If it is full, lookup is O(1).", "If it is full, lookup is O(1)", False),
+        ("If it is full lookup is O(1). Then I stop.", "If it is full lookup is O(1)", False),
         ("If it is balanced, lookup is O(n).", "lookup is O(n)", False),
         ("B must be next to C. If B must be next to C, one order.", "B must be next to C", False),
         ("I'd say a hash map is sorted.", "a hash map is sorted", False),

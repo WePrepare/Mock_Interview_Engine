@@ -369,6 +369,8 @@ def scoreable(state: SessionState, turn, item: Item | None) -> str | None:
     # be — a draft's is not, a backup-set question's is not.
     if turn.question_source == "m05_draft":
         return DRAFT_NOT_SCORED
+    if turn.question_source == "written":
+        return "Written for this interview, so there is no rubric to score it against."
     if turn.question_source == "m01_probe":
         # A resume question in a mock (a drill returned above): there is no
         # bank item, so no rubric — and it is not "the backup set".

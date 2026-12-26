@@ -35,8 +35,10 @@ import {
   useStart,
 } from "../api";
 import { trackSubtitle, trackTitle } from "../planCopy";
+import { homeOf, saidBy } from "../rounds";
 import type { PersonaCard, PlannedSegment } from "../types";
 import { Face } from "../ui/Face";
+import { keyRefusal } from "../startRefusal";
 import { StartError } from "./StartError";
 import { warmUpcoming } from "../warm";
 
@@ -54,22 +56,30 @@ const BUILD_STEPS = [
   "Putting the panel together",
 ];
 
-function Building() {
+/** A round's own steps: it is written from the posting, not chosen from the bank. */
+const ROUND_STEPS = [
+  "Reading the job description",
+  "Checking what you've been asked before",
+  "Writing this round's questions",
+  "Choosing who asks them",
+];
+
+function Building({ steps = BUILD_STEPS }: { steps?: string[] }) {
   const [step, setStep] = useState(0);
   useEffect(() => {
-    const timer = window.setInterval(() => setStep((s) => Math.min(s + 1, BUILD_STEPS.length - 1)), 1400);
+    const timer = window.setInterval(() => setStep((s) => Math.min(s + 1, steps.length - 1)), 1400);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [steps]);
   return (
     <div className="mx-auto max-w-md py-16" role="status" aria-live="polite">
       <div className="h-1 overflow-hidden rounded-full bg-surface-sunken">
         <div
           className="h-full rounded-full bg-brand transition-[width] duration-700"
-          style={{ width: `${((step + 1) / (BUILD_STEPS.length + 1)) * 100}%` }}
+          style={{ width: `${((step + 1) / (steps.length + 1)) * 100}%` }}
         />
       </div>
       <ol className="mt-6 space-y-2.5">
-        {BUILD_STEPS.map((label, i) => (
+        {steps.map((label, i) => (
           <li
             key={label}
             className={`flex items-center gap-2.5 text-sm ${i <= step ? "text-ink" : "text-ink-faint"}`}
@@ -349,11 +359,18 @@ export function PlanPreview({ sessionId }: { sessionId: string }) {
       });
   }, [session.data, planned, navigate, sessionId, start.isPending, start.isSuccess, end.isPending, end.isSuccess]);
 
+  const round = session.data?.round;
+  const home = homeOf(session.data);
   if (session.isPending || (!built && plan.isPending)) {
-    return <Building />;
+    return <Building steps={round ? ROUND_STEPS : BUILD_STEPS} />;
   }
   if (session.isError) {
     return <ErrorNote message="That interview could not be loaded." />;
+  }
+  if (!built && plan.isError) {
+    // 2026-12-26: it said "the question bank had nothing" whatever had gone wrong.
+    if (keyRefusal(plan.error)) return <StartError error={plan.error} onRetry={() => plan.mutate()} />;
+    return <ErrorNote message={saidBy(plan.error) ?? "The plan could not be made."} onRetry={() => plan.mutate()} />;
   }
 
   const segments = built?.segments ?? [];
@@ -367,7 +384,9 @@ export function PlanPreview({ sessionId }: { sessionId: string }) {
     .filter((card): card is PersonaCard => card !== undefined);
   const panelPeople = panelRoles(built?.panel ?? [], live, byId);
 
-  const subtitle = built?.jd_id
+  const subtitle = round
+    ? "Made for this round from the job description, and different from anything you've been asked before."
+    : built?.jd_id
     ? "Built from the job description you chose, so the questions follow what it asks for."
     : segments.some((s) => s.title.startsWith("Focus: "))
       ? "Built around the topic you chose."
@@ -519,7 +538,7 @@ export function PlanPreview({ sessionId }: { sessionId: string }) {
               )}
               <button
                 type="button"
-                onClick={() => navigate("/mock")}
+                onClick={() => navigate(home)}
                 disabled={start.isPending || end.isPending}
                 className="h-10 w-full rounded-lg text-[13px] text-[#adc4b8] hover:text-white disabled:opacity-50"
               >
@@ -535,7 +554,7 @@ export function PlanPreview({ sessionId }: { sessionId: string }) {
                 cancelLabel="Keep the plan"
                 align="left"
                 className="w-full"
-                onConfirm={() => end.mutate("discarded_by_student", { onSuccess: () => navigate("/mock") })}
+                onConfirm={() => end.mutate("discarded_by_student", { onSuccess: () => navigate(home) })}
               >
                 {(trigger) => (
                   <button

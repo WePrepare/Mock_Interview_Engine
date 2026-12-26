@@ -350,6 +350,32 @@ def sit_in(
     return max(eligible, key=lambda p: (fit(p), p.id)).id
 
 
+def company(
+    lead: str,
+    size: int,
+    temperament: Temperament,
+    people: dict[str, Persona] | None = None,
+    *,
+    seed: str | None = None,
+    recent: frozenset[str] = frozenset(),
+) -> list[str]:
+    """Who else is in a group discussion (2026-12-26): people the mode admits
+    who sound like nobody already there, someone new each time. What they know
+    does not matter: they are given a view, not a subject."""
+    people = people or personas()
+    out: list[str] = []
+    order = sorted(
+        (p for p in people.values() if fits(p, temperament) and p.id != lead),
+        key=lambda p: (-freshness(p, seed, recent), p.id),
+    ) + sorted((p for p in people.values() if not fits(p, temperament)), key=lambda p: p.id)
+    sounds = {people[lead].sound} if lead in people else set()
+    for p in order:
+        if len(out) < size and p.id != lead and p.sound not in sounds:
+            out.append(p.id)
+            sounds.add(p.sound)
+    return out
+
+
 def interjector(
     panel: Sequence[str],
     owner: str,
@@ -383,6 +409,7 @@ __all__ = [
     "Temperament",
     "assign",
     "closeness",
+    "company",
     "draw",
     "expertise",
     "fits",

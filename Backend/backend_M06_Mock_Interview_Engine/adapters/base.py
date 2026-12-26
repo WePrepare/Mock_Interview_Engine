@@ -71,8 +71,8 @@ class CoveragePlanner(Protocol):
     def plan(self, jd_id: UUID, candidate_id: UUID, minutes: int) -> dict[str, Any]:
         """`POST /v1/jds/{jd_id}/plan/{candidate_id}` → `CoveragePlan`."""
 
-    def job_description(self, jd_id: UUID) -> dict[str, Any]:
-        """`GET /v1/jds/{jd_id}` — requirements and `resolved_concepts`."""
+    def job_description(self, jd_id: UUID, candidate_id: UUID | None = None) -> dict[str, Any]:
+        """`GET /v1/jds/{jd_id}` — the posting's text, requirements and `resolved_concepts`."""
 
     def from_drive(self, company_id: UUID, drive_id: str, candidate_id: UUID) -> dict[str, Any]:
         """`POST /v1/jds/from-drive` — M02's requirement set for one company's

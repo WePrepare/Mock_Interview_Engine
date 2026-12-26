@@ -42,6 +42,7 @@ export {
   usePlan,
   useReport,
   useResume,
+  useRounds,
   useRetry,
   useSession,
   useStart,
@@ -52,7 +53,9 @@ export { bandOf, missingStatements, topicName } from "./bands";
 // answer go" shows, so the notes and the shell cannot disagree.
 export { FOCUS_ORDER, STATUS_META, STATUS_ORDER, needsWork, weakest } from "./notes";
 export { StatusBadge, StatusIcon } from "./components/Status";
-export { MockTargetsContext, type MockTarget } from "./targets";
+export { MockTargetsContext, OtherPracticeContext, type MockTarget, type OtherPractice } from "./targets";
+export { JobPractice } from "./components/JobPractice";
+export { times } from "./rounds";
 export { SelfPhotoContext } from "./selfPhoto";
 export { Face } from "./ui/Face";
 export {
@@ -73,6 +76,8 @@ export type {
   HintOffer,
   InterviewerCard,
   InterviewPlan,
+  JobRound,
+  JobRounds,
   Mode,
   ModeOption,
   PersonaCard,
