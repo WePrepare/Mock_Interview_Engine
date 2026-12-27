@@ -83,6 +83,9 @@ class Item:
     #: Who the interviewer is playing in a role play or a discussion, so a
     #: follow-up stays in the part.
     playing: str = ""
+    #: M05's difficulty band (intro … stretch). Empty when nobody graded the
+    #: question: a resume probe, a written one. Read by `difficulty.gap_ms`.
+    difficulty_band: str = ""
 
     @property
     def answer_key(self) -> list[str]:
@@ -171,6 +174,7 @@ def from_m05(question: dict[str, Any], *, round_type: str, source: str) -> Item:
         misconceptions=tuple(
             str(m) for m in question.get("misconceptions") or () if str(m).strip()
         ),
+        difficulty_band=str(question.get("difficulty_band") or ""),
     )
 
 
@@ -279,6 +283,7 @@ def to_dict(item: Item) -> dict[str, Any]:
         "modality": item.modality,
         "workspace": item.workspace,
         "playing": item.playing,
+        "difficulty_band": item.difficulty_band,
     }
 
 
@@ -309,6 +314,7 @@ def from_dict(data: dict[str, Any]) -> Item:
         modality=str(data.get("modality") or "verbal"),
         workspace=data.get("workspace") or None,
         playing=str(data.get("playing") or ""),
+        difficulty_band=str(data.get("difficulty_band") or ""),
     )
 
 

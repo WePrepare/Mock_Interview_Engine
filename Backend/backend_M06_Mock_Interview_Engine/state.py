@@ -499,6 +499,7 @@ def _question_asked(s: SessionState, p: dict, at: datetime) -> None:
             speaker_id=p.get("speaker_id")
             or _persona_at(s, int(p.get("segment_index", s.current_segment))),
             parts=_parts(p),
+            gap_ms=int(p.get("gap_ms") or 0),
             at=at,
         )
     )

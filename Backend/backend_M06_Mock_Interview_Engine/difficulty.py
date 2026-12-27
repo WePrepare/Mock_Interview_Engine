@@ -86,6 +86,17 @@ _WORD = re.compile(r"[a-z0-9]+")
 #: Two misconception labels name the same misunderstanding at this overlap.
 SAME_MISCONCEPTION_AT = 0.5
 
+#: The least time between the student's last word and the next question on
+#: screen (2026-12-27). The user's rule: 3 seconds at the easiest, shrinking
+#: to 1.5 as questions reach the hardest. A question that lands the moment an
+#: answer ends reads as a form; a quicker one is part of what makes a hard
+#: round hard.
+GAP_EASIEST_MS = 3000
+GAP_HARDEST_MS = 1500
+#: M05's bands, easiest first, in even steps. `stretch` shares the shortest
+#: gap with `hard`: an interview asks at most one, and the bank may hold none.
+GAP_BANDS = ("intro", "easy", "core", "hard")
+
 
 #: A grade's share of the scale's best (M04 `grade_points`) -> where its topics
 #: start (2026-12-22). The founders' rule: an A+ in operating systems means hard
@@ -276,7 +287,28 @@ def _explain_level(topic: TopicState) -> str:
     return "as asked"
 
 
+def gap_ms(band: str, *, level: int = 0, shift: float = 0.0) -> int:
+    """The least gap before a question this hard, in milliseconds.
+
+    By its own band where M05 graded it. A question nobody graded (a resume
+    probe, a written one) is taken as hard as the interview is pitched: the
+    middle band, moved by the topic's level and the mode's shift exactly as
+    M05's selection is (`selection_offset`, `difficulty_shift`)."""
+    hardest = len(GAP_BANDS) - 1
+    if band in GAP_BANDS:
+        step = float(GAP_BANDS.index(band))
+    elif band == "stretch":
+        step = float(hardest)
+    else:
+        step = GAP_BANDS.index("core") + (selection_offset(level) + shift) / LOGITS_PER_LEVEL
+    share = min(max(step / hardest, 0.0), 1.0)
+    return round(GAP_EASIEST_MS - share * (GAP_EASIEST_MS - GAP_HARDEST_MS))
+
+
 __all__ = [
+    "GAP_EASIEST_MS",
+    "GAP_HARDEST_MS",
+    "gap_ms",
     "SEED_LEVELS",
     "seed_level",
     "seeded",

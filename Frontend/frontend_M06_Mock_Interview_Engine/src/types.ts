@@ -54,6 +54,10 @@ export interface TurnView {
   /** M11's FR-11.6: prefills this answer's question had, and whether one was
    *  used (its words were exactly these). */
   prefill?: { tried: number; used: boolean } | null;
+  /** Interviewer turns that follow an answer: the least time, ms, between
+   *  the student's last word and this line on screen — 3 s before an easy
+   *  question, down to 1.5 s before a hard one. 0 or absent: no such gap. */
+  gap_ms?: number;
   at: string;
 }
 

@@ -707,6 +707,11 @@ class TurnView(BaseModel):
     #: word for "the connection cut it off" (`interrupted`) is what lets the
     #: interviewer ask them to finish rather than judge half an answer.
     completion_reason: str | None = None
+    #: Interviewer turns that follow an answer: the least time, in ms, between
+    #: the student's last word and this line being seen or heard — longer for
+    #: an easy question, shorter for a hard one (`difficulty.gap_ms`,
+    #: 2026-12-27). 0 for a line that only puts the question again.
+    gap_ms: int = 0
     at: datetime
 
 
