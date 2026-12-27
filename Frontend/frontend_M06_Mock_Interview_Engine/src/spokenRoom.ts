@@ -11,6 +11,10 @@
  *   deliberate silence is felt rather than read through. With the voice off,
  *   blocked or stalled, the text shows at once: the line on screen is still
  *   the line of record.
+ * - **The gap before the next question** (2026-12-27). At least 3 seconds
+ *   after the student's last word before an easy question, down to 1.5 before
+ *   a hard one; the server says how long with each line (`gap_ms`). Voice on
+ *   or off, the room stays as it was, thinking, until the gap has passed.
  * - **"Okay" while the student talks** (FR-11.11). The asker's own word,
  *   softly, in a pause of an answer that has run a while, no more often than
  *   their warmth allows — and never in Final Boss.
@@ -19,7 +23,7 @@
  *   keeps hearing the interviewer's own voice, the student holds a button
  *   while they speak: one upload per answer, and the same interviewer.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   serverAsrAvailable,
@@ -33,7 +37,7 @@ import {
   type InterviewerVoice,
 } from "@ai/core";
 
-import type { PersonaCard, TurnView } from "./types";
+import type { PersonaCard, Session, TurnView } from "./types";
 
 /** The ledger's clock (`@ai/core`'s): epoch milliseconds. */
 export function nowMs(): number {
@@ -76,10 +80,103 @@ export function notBeforeFor(
   if (answeredAt === null) return 0;
   const newQuestion =
     line.probe_move === null && line.question_source !== null && line.question_source !== "closing";
-  return (
-    answeredAt +
-    silenceBeforeMs({ patience: card?.patience ?? 0.5, mode, key: line.turn_id, newQuestion })
+  const silence = silenceBeforeMs({ patience: card?.patience ?? 0.5, mode, key: line.turn_id, newQuestion });
+  // The longer of the two, never both: Final Boss's held silence still counts.
+  return answeredAt + Math.max(silence, line.gap_ms ?? 0);
+}
+
+// ── the gap before the next question ──────────────────────────────────────
+
+/** The longest gap the server asks for (`difficulty.GAP_EASIEST_MS`). The
+ *  line writing itself is shown only after this: its own gap is not known
+ *  until the whole line is in. */
+export const LONGEST_GAP_MS = 3_000;
+
+/** The open line, when it must still wait: which it is, and until when. */
+export function heldUntil(
+  session: Session | undefined,
+  answeredAt: number | null,
+): { turnId: string; until: number } | null {
+  if (!session || answeredAt === null || session.status !== "live" || !session.open_turn_id) return null;
+  const line = session.transcript.at(-1);
+  if (!line || line.role !== "interviewer" || line.turn_id !== session.open_turn_id || !line.gap_ms) return null;
+  return { turnId: line.turn_id, until: answeredAt + line.gap_ms };
+}
+
+/** The room as it was before the next line, with the student's answer in it:
+ *  same question, same round, same workspace, nothing of what comes next. */
+export function beforeNextLine(latest: Session, before: Session | undefined): Session {
+  const answered = latest.transcript.map((turn) => turn.role).lastIndexOf("candidate");
+  return { ...(before ?? latest), transcript: latest.transcript.slice(0, answered + 1) };
+}
+
+export interface Gap {
+  /** The session as the room shows it: held back while the gap runs. */
+  shown: Session | undefined;
+  /** The next line is here and waiting for its gap to pass. */
+  holding: boolean;
+  /** The line may be shown as it is written: the longest gap has passed. */
+  mayPreview: boolean;
+  /** When the line now shown appeared, on the ledger's clock (0: no gap). */
+  openedAt: () => number;
+  /** The student's last word, as the answer is sent. */
+  answered: (at: number) => void;
+}
+
+export function useGap(latest: Session | undefined): Gap {
+  const [answeredAt, setAnsweredAt] = useState<number | null>(null);
+  const [opened, setOpened] = useState<string | null>(null);
+  const [mayPreview, setMayPreview] = useState(true);
+  const openedAt = useRef(0);
+  const before = useRef<Session | undefined>(undefined);
+
+  const held = heldUntil(latest, answeredAt);
+  const turnId = held?.turnId ?? null;
+  const until = held?.until ?? 0;
+  const holding = turnId !== null && opened !== turnId && until > nowMs();
+
+  // A line that is on screen stays there: the answer to it starts the next
+  // line's gap, and must not count as this one's.
+  const openId = latest?.open_turn_id ?? null;
+  useEffect(() => {
+    if (holding || openId === null) return;
+    if (turnId !== null && opened !== openId) openedAt.current = nowMs();
+    setOpened(openId);
+  }, [holding, openId, opened, turnId]);
+
+  useEffect(() => {
+    if (!holding) return;
+    const timer = window.setTimeout(() => {
+      openedAt.current = nowMs();
+      setOpened(turnId);
+    }, Math.max(0, until - nowMs()));
+    return () => window.clearTimeout(timer);
+  }, [holding, turnId, until]);
+
+  useEffect(() => {
+    if (answeredAt === null) return;
+    const left = answeredAt + LONGEST_GAP_MS - nowMs();
+    setMayPreview(left <= 0);
+    if (left <= 0) return;
+    const timer = window.setTimeout(() => setMayPreview(true), left);
+    return () => window.clearTimeout(timer);
+  }, [answeredAt]);
+
+  useEffect(() => {
+    if (!holding) before.current = latest;
+  }, [holding, latest]);
+
+  const shown = useMemo(
+    () => (holding && latest ? beforeNextLine(latest, before.current) : latest),
+    [holding, latest],
   );
+  return {
+    shown,
+    holding,
+    mayPreview,
+    openedAt: useCallback(() => openedAt.current, []),
+    answered: setAnsweredAt,
+  };
 }
 
 // ── what appears when ─────────────────────────────────────────────────────

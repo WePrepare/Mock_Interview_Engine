@@ -89,7 +89,7 @@ from .orchestration import Deps, Selected, StepInput, StepResult, build, enabled
 from .orchestration.graph import MIN_SECONDS_FOR_A_QUESTION
 from .personas import Persona, persona
 from .phrasebook import GENERIC_RUNGS, goodbye
-from .state import InvalidTransition, SessionState
+from .state import InvalidTransition, SessionState, topic_for
 from .state import apply as apply_event
 
 log = logging.getLogger("uvicorn.error")
@@ -311,6 +311,21 @@ def _restates_a_steelman(state: SessionState, move) -> bool:
         return False
     last = next((t for t in reversed(state.transcript) if t.role == "interviewer"), None)
     return bool(last is not None and last.deliberately_false)
+
+
+def _gap_before(state: SessionState, item: Item, move) -> int:
+    """The least gap the room leaves before this line (`difficulty.gap_ms`).
+
+    None for a line that only puts the open question again or answers a
+    request, and none at the closing: the student asked, and waits for a reply."""
+    if item.source == "closing" or (move is not None and move.kind in RESTATING):
+        return 0
+    topic = topic_for(state, item.concept_id)
+    return difficulty.gap_ms(
+        item.difficulty_band,
+        level=topic.level if topic is not None else 0,
+        shift=mode_config(state.mode).difficulty_offset,
+    )
 
 
 #: "Ever asked", in days: longer than anyone is a student.
@@ -2443,6 +2458,7 @@ class Engine:
                 "nudged": result.nudged,
                 "speaker_id": speaker_id,
                 "parts": _parts_payload(spoken),
+                "gap_ms": _gap_before(state, item, move),
             },
         )
 

@@ -119,6 +119,7 @@ import { identityHeaders } from "../identity";
 import { SelfPhotoContext } from "../selfPhoto";
 import {
   notBeforeFor,
+  useGap,
   nowMs,
   poorConnection,
   useBackchannels,
@@ -1650,7 +1651,11 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
   const bottom = useRef<HTMLDivElement>(null);
   const convoRef = useRef<HTMLDivElement | null>(null);
 
-  const data = session.data;
+  // The next question waits a moment after an answer, 3 s before an easy one down to 1.5 s before a hard one
+  // (2026-12-27). `data` is the room as it is shown; `latest` already has the line, so its voice can be made.
+  const latest = session.data;
+  const gap = useGap(latest);
+  const data = gap.shown;
   // A77 (24 Dec audit): an unsent answer survives a reload, on this tab, for the same open question only.
   // Losing a half-said thought while the panel waits is worse than losing a preference.
   const draftKey = `m06:draft:${sessionId}`;
@@ -1840,12 +1845,13 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
       reachedAt.current.set(voice.speakingPart, performance.now());
     }
   }, [voice.speakingPart]);
-  const waiting =
+  const replying =
     answer.isPending ||
     start.isPending ||
     retry.isPending ||
     moveOn.isPending ||
     skip.isPending;
+  const waiting = replying || gap.holding;
   /** When the student last finished an answer: the interviewer's calibrated
    *  silence (FR-11.10) counts from there, not from when the line landed. */
   const answeredAt = useRef<number | null>(null);
@@ -1944,7 +1950,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
       // moment the voice starts it, so with a slow voice the whole
       // question is readable while it is still being said. A student
       // who read it and answered is not asked it again.
-      const spokenLine = data.transcript.find((turn) => turn.turn_id === turnId);
+      const spokenLine = latest?.transcript.find((turn) => turn.turn_id === turnId);
       const words = spokenLine
         ? (partsOf(spokenLine, data.interviewer?.id ?? null)[index]?.text ?? spokenLine.text).split(/\s+/).length
         : Infinity;
@@ -1955,7 +1961,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
       // "Sorry — go ahead.", aside, not on the record — and M06 puts the
       // question again once they have finished. Not in Final Boss.
       if (index === 0 && cut.heard < 0.25 && data.mode !== "final_boss") {
-        const line = data.transcript.find((turn) => turn.turn_id === turnId);
+        const line = latest?.transcript.find((turn) => turn.turn_id === turnId);
         const who = line ? partsOf(line, data.interviewer?.id ?? null)[0]?.speaker_id : undefined;
         const card = who ? cards.get(who) : undefined;
         if (who && card?.go_ahead) voice.backchannel(card.go_ahead, { personaId: who, voiceId: card.voice_id });
@@ -2026,7 +2032,11 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
       return;
     }
     const full = draftNow.current.trim() ? `${draftNow.current.trimEnd()} ${turn.text}` : turn.text;
-    const open = data?.status === "live" && Boolean(data.open_turn_id) && !waiting && !codeEntry;
+    // Begun before the question was on screen, with no voice to say it: the end of the last answer, not an answer to
+    // this one. It goes in the box. With the voice on, coming in during the gap is a barge-in like any other: it is
+    // sent, M06 sees that nothing of the question was heard, and puts it again.
+    const early = !followVoice && (gap.holding || turn.startedAt < gap.openedAt());
+    const open = latest?.status === "live" && Boolean(latest.open_turn_id) && !replying && !codeEntry && !early;
     // How sure the recogniser was, and of which words (FR-11.15/11.16):
     // M06 asks again rather than judging words nobody could make out. And,
     // when the answer is this one spoken turn, how long it took to say —
@@ -2211,12 +2221,15 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
   // it is said. A layout effect, so a held part is never painted first.
   const heard = useRef<Set<string> | null>(null);
   const idleHeard = useRef<string | null>(null);
-  const lastTurnId = data?.transcript.at(-1)?.turn_id;
+  //
+  // It reads `latest`, not the held-back `data`: the line's voice is made
+  // while the gap runs, so the gap is not followed by a second wait.
+  const lastTurnId = latest?.transcript.at(-1)?.turn_id;
   const say = (lines: TurnView[]) => {
     const final = lines.at(-1);
-    if (!final || !data) return;
-    const first = partsOf(lines[0]!, data.interviewer?.id ?? null)[0];
-    const notBefore = notBeforeFor(answeredAt.current, final, cards.get(first?.speaker_id ?? ""), data.mode);
+    if (!final || !latest) return;
+    const first = partsOf(lines[0]!, latest.interviewer?.id ?? null)[0];
+    const notBefore = notBeforeFor(answeredAt.current, final, cards.get(first?.speaker_id ?? ""), latest.mode);
     answeredAt.current = null;
     const parts = lines.flatMap(voiced);
     reveal.hold(
@@ -2231,15 +2244,15 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
       if (dictation.listening) dictation.stop();
       return;
     }
-    if (!data) return;
-    const lines = data.transcript.filter((turn) => turn.role === "interviewer");
-    const idleKey = data.idle_line ? `${data.open_turn_id}:${data.idle_prompts}` : null;
+    if (!latest) return;
+    const lines = latest.transcript.filter((turn) => turn.role === "interviewer");
+    const idleKey = latest.idle_line ? `${latest.open_turn_id}:${latest.idle_prompts}` : null;
     if (heard.current === null) {
       heard.current = new Set(lines.map((turn) => turn.turn_id));
       idleHeard.current = idleKey;
-      if (justStarted && data.status === "live") {
-        const lastStudent = data.transcript.map((turn) => turn.role).lastIndexOf("candidate");
-        const opening = data.transcript
+      if (justStarted && latest.status === "live") {
+        const lastStudent = latest.transcript.map((turn) => turn.role).lastIndexOf("candidate");
+        const opening = latest.transcript
           .slice(lastStudent + 1)
           .filter((turn) => turn.role === "interviewer");
         say(opening);
@@ -2250,13 +2263,13 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
     for (const turn of fresh) heard.current.add(turn.turn_id);
     if (fresh.length > 0) {
       say(fresh);
-    } else if (idleKey && idleKey !== idleHeard.current && data.status === "live") {
+    } else if (idleKey && idleKey !== idleHeard.current && latest.status === "live") {
       // EC-6.1's prompt is the interviewer talking too.
-      voice.speak(data.idle_line!, "idle");
+      voice.speak(latest.idle_line!, "idle");
     }
     idleHeard.current = idleKey;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data?.transcript.length, lastTurnId, data?.idle_line, data?.idle_prompts, supplementalActive]);
+  }, [latest?.transcript.length, lastTurnId, latest?.idle_line, latest?.idle_prompts, supplementalActive]);
 
   // EC-11.13: "students background the tab and then miss the question".
   // The voice carries on in a hidden tab; when they come back to a line said
@@ -2562,7 +2575,10 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
     held?: SendRecord,
   ) {
     const typed = (spoken ?? draft).trim();
-    if (supplementalActive || !typed || !data?.open_turn_id || (spoken === undefined && listening.writing)) return;
+    // The turn open on the server: a barge-in during the gap answers the line it stopped.
+    const openTurnNow = latest?.open_turn_id;
+    if (supplementalActive || !typed || !data || !openTurnNow || (spoken === undefined && (listening.writing || waiting)))
+      return;
     // A design round: the answer carries the design as it stands, read now so a line drawn a moment
     // ago is in it. If the canvas cannot be read the answer still goes, and says so.
     if (panelAsksDesign && !designAttached.current) {
@@ -2591,6 +2607,7 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
     voice.stop("send");
     voice.mark("answer_sent", speechEndedAt);
     answeredAt.current = speechEndedAt ?? nowMs();
+    gap.answered(answeredAt.current);
     setAskedAgain(null);
     if (dictation.listening) dictation.stop();
     // Fenced, so the evaluator reads code as code rather than as prose.
@@ -2606,10 +2623,10 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
         ? pastedIn(text, pastes.current, [ownNotes(sessionId), ...data.transcript.map((turn) => turn.text)].join("\n"))
         : 0;
     // A80: one record per answer; a retry or a reconnect sends the same id.
-    const record = held ?? newSendRecord(data.open_turn_id, typed);
+    const record = held ?? newSendRecord(openTurnNow, typed);
     answer.mutate(
       {
-        question_turn_id: data.open_turn_id,
+        question_turn_id: openTurnNow,
         client_submission_id: record.submissionId,
         text,
         ...(asr ? { asr } : {}),
@@ -2744,13 +2761,13 @@ export function InterviewStage({ sessionId, supplementalActive = false }: {
 
             {/* The line writing itself — unless the voice is to be heard,
                 when it appears as it is said instead. */}
-            {preview && !followVoice && (
+            {preview && !followVoice && gap.mayPreview && !gap.holding && (
               <Said name={who} persona={data.interviewer?.id} soft>
                 {preview}
               </Said>
             )}
 
-            {thinking && (!preview || followVoice) && (
+            {thinking && (!preview || followVoice || !gap.mayPreview || gap.holding) && (
               <div className="flex gap-3" aria-hidden>
                 <Avatar persona={data.interviewer?.id} name={who} />
                 <span className="mt-1 flex h-9 items-center gap-1.5 rounded-2xl rounded-tl-md bg-surface-sunken px-4">
